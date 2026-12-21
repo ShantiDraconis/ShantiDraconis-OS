@@ -1,0 +1,2 @@
+# Opcional: só para SHANTI_LLM=claude
+anthropic>=2.23

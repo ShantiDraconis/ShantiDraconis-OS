@@ -1,0 +1,208 @@
+"""O "sistema operacional": programas registrados que rodam a lógica do M-Core como processos.
+
+Cada execução vira um processo com pid, entradas (commit do M-Core), saída e hash da saída, e é gravada no
+diário encadeado. Os programas só leem o M-Core; nenhum muda status, emite certificado ou escreve no repo.
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+
+from . import judge
+from .graph import Graph
+from .io import read_text
+from .journal import Journal
+
+CLOSED_REGISTRY = {"CLOSED", "PROVADA_NO_KERNEL"}
+OPEN_MATH = {"OPEN_MATH"}
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def _sha(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+class ShantiOS:
+    def __init__(self, source, data_dir):
+        self.src = source
+        self.journal = Journal(os.path.join(data_dir, "journal.jsonl"))
+        self.proc, self.lock, self._pid = [], threading.Lock(), 0
+        self._graph, self._judge, self._conv = None, None, None
+        self.programs = {
+            "juiz": (self.p_judge, "Roda o portão universal_green.py do M-Core (único juiz) e devolve o estado das 7 linhas."),
+            "convergencia": (self.p_convergence, "Vetores V/F/C/N de CLOSED_MATH/OPEN_MATH pelo convergencia.py do M-Core."),
+            "grafo": (self.p_graph, "Estatísticas do grafo bidirecional (raiz, linhas, obrigações, declarações)."),
+            "no": (self.p_node, "Detalhe de um nó com proveniência e dependências diretas e transitivas. Arg: id."),
+            "rota": (self.p_route, "O que falta entre um alvo e o fechamento, peça por peça. Arg: alvo (FINAL_ROOT, RH, O3...)."),
+            "censo": (self.p_census, "Censo sintático do Lean em atk-kernel/ATK: arquivos, declarações, sorry, axiom."),
+            "kernel": (self.p_kernel, "Mostra se o kernel Lean (lake/lean) e a saída de compilação estão disponíveis aqui."),
+            "diario": (self.p_journal, "Verifica a cadeia de hash do diário e lista as últimas entradas."),
+        }
+
+    # ---- infraestrutura ---------------------------------------------------------------------
+    @property
+    def graph(self):
+        if self._graph is None:
+            self._graph = Graph(self.src)
+        return self._graph
+
+    def judged(self):
+        if self._judge is None:
+            self._judge = judge.run_universal_green(self.src)
+        return self._judge
+
+    def run(self, program, args=None, record=True):
+        if program not in self.programs:
+            raise KeyError(f"programa desconhecido: {program}")
+        args = args or {}
+        with self.lock:
+            self._pid += 1
+            pid = self._pid
+        p = {"pid": pid, "program": program, "args": args, "started": _now(), "status": "rodando",
+             "mcore_commit": self.src.commit}
+        self.proc.append(p)
+        t0 = time.time()
+        try:
+            out = self.programs[program][0](**args)
+            p["status"] = "ok"
+        except Exception as e:  # o erro vira saída do processo, não derruba o sistema
+            out = {"error": f"{type(e).__name__}: {e}"}
+            p["status"] = "erro"
+        p["finished"], p["seconds"] = _now(), round(time.time() - t0, 3)
+        p["output_sha256"] = _sha(out)
+        if record:
+            self.journal.append("execucao", {k: p[k] for k in
+                                             ("pid", "program", "args", "status", "mcore_commit", "output_sha256")})
+        self.proc = self.proc[-200:]
+        return {"process": p, "output": out}
+
+    # ---- programas ------------------------------------------------------------------------
+    def p_judge(self, refresh=False):
+        if refresh:
+            self._judge = None
+        return self.judged()
+
+    def p_convergence(self):
+        if self._conv is None:
+            self._conv = judge.run_convergence(self.src)
+        return self._conv
+
+    def p_graph(self):
+        return {"source": self.src.describe(), **self.graph.stats()}
+
+    def p_node(self, id):
+        nid = self.graph.resolve(id)
+        if not nid:
+            raise KeyError(f"nó não encontrado: {id}")
+        n = self.graph.node(nid)
+        n["transitive_dependencies"] = self.graph.closure(nid, "down")
+        n["transitive_dependents"] = self.graph.closure(nid, "up")
+        if n["type"] == "linha":
+            n["judge"] = next(l for l in self.judged()["lines"] if l["id"] == n["line"])
+        return n
+
+    def _piece(self, pid_):
+        n = self.graph.nodes[pid_]
+        st = n.get("registered_status")
+        if st in CLOSED_REGISTRY:
+            cat = "registrada como fechada (registro; o juiz da linha decide)"
+        elif st in OPEN_MATH:
+            cat = "matemática em aberto"
+        elif st is None:
+            cat = "sem registro"
+        else:
+            cat = "parcial ou fora do kernel"
+        proof = n.get("proof_theorem")
+        aud = self.graph.audit.get(proof) if proof else None
+        return {"id": pid_, "kind": n.get("kind_label"), "registered_status": st, "category": cat,
+                "lean": n.get("lean"), "proof_theorem": proof,
+                "saved_audit": aud, "pending": st not in CLOSED_REGISTRY}
+
+    def p_route(self, target="FINAL_ROOT"):
+        nid = self.graph.resolve(target)
+        if not nid:
+            raise KeyError(f"alvo não encontrado: {target}")
+        n = self.graph.nodes[nid]
+        jl = {l["id"]: l for l in self.judged()["lines"]}
+        if n["type"] == "raiz":
+            lines = []
+            for ln in self.graph.lines():
+                j = jl[ln["line"]]
+                pieces = [self._piece(p) for p in sorted(self.graph.down["linha:" + ln["line"]]) if not p.startswith("decl:")]
+                lines.append({"line": ln["line"], "problem": ln["problem"], "state": j["state"],
+                              "judge_label": j["judge_label"],
+                              "pending": [x["id"] for x in pieces if x["pending"]]})
+            cm = self.graph.nodes["CLOSED_MATH"]
+            return {"target": "FINAL_ROOT", "rule": "FINAL_ROOT só existe se as 7 linhas estiverem fechadas pelo juiz "
+                    "e o portão CLOSED_MATH compilar sem hipóteses (universal_green.py).",
+                    "closed_math_gate": {"file": cm["gate_file"], "present": cm["gate_present"]},
+                    "summary": self.judged()["summary"], "lines": lines}
+        if n["type"] == "linha":
+            j = jl[n["line"]]
+            pieces = [self._piece(p) for p in sorted(self.graph.down[nid]) if not p.startswith("decl:")]
+            tpl = n.get("template")
+            tpl_text = None
+            if tpl and os.path.isfile(os.path.join(self.src.kernel, tpl)):
+                tpl_text = read_text(os.path.join(self.src.kernel, tpl))[:6000]
+            return {"target": n["line"], "problem": n["problem"], "statement": n["statement"],
+                    "judge_state": j["state"], "judge_label": j["judge_label"], "gate": j["gate"],
+                    "producer": n["producer"], "producer_equivalence": n["producer_equivalence"],
+                    "producer_note": n.get("producer_note"),
+                    "warning": ("O produtor é equivalente ao enunciado pela declaração acima: fechar o produtor é "
+                                "fechar o problema, não um atalho.") if n.get("producer_equivalence") else None,
+                    "pieces": pieces, "pending": [x["id"] for x in pieces if x["pending"]],
+                    "gate_template": {"path": tpl, "text": tpl_text},
+                    "refutation": {"gate_file": n.get("refutation_gate_file"), "statement": n.get("refutation_statement")}}
+        if n["type"] == "obrigacao":
+            piece = self._piece(nid)
+            decls = [self.graph.nodes[d] for d in sorted(self.graph.down[nid])]
+            return {"target": nid, **piece, "problem": n.get("problem"), "ref": n.get("ref"),
+                    "progress": n.get("progress"), "declarations": decls,
+                    "lines": sorted(self.graph.up[nid])}
+        return {"target": nid, "node": self.graph.node(nid)}
+
+    def p_census(self):
+        base = os.path.join(self.src.kernel, "ATK")
+        files = sorry = axioms = 0
+        with_sorry = []
+        for d, _, fs in os.walk(base):
+            for f in fs:
+                if not f.endswith(".lean"):
+                    continue
+                files += 1
+                code = read_text(os.path.join(d, f))
+                code = re.sub(r"/-.*?-/", "", code, flags=re.S)
+                code = re.sub(r"--.*", "", code)
+                k = len(re.findall(r"\bsorry\b", code))
+                a = len(re.findall(r"^\s*axiom\s", code, re.M))
+                sorry, axioms = sorry + k, axioms + a
+                if k or a:
+                    with_sorry.append({"file": os.path.relpath(os.path.join(d, f), self.src.kernel),
+                                       "sorry": k, "axiom": a})
+        return {"scope": "leitura sintática de atk-kernel/ATK; não substitui a compilação",
+                "lean_files": files, "declarations": len(self.graph.decls), "sorry": sorry, "axiom_decls": axioms,
+                "files_with_sorry_or_axiom": sorted(with_sorry, key=lambda x: -x["sorry"] - x["axiom"])[:60]}
+
+    def p_kernel(self):
+        return judge.kernel_environment(self.src)
+
+    def p_journal(self, n=30):
+        return {"verify": self.journal.verify(), "tail": self.journal.tail(int(n))}
+
+    # ---- propostas ------------------------------------------------------------------------
+    def propose(self, text, author="usuario"):
+        ids = [self.graph.resolve(x) for x in re.findall(r"\b(?:[BOL]\d+m?|FINAL_ROOT)\b", text) if self.graph.resolve(x)]
+        for name in ("riemann", "beal", "navier", "p vs np", "hodge", "bsd", "yang"):
+            if name in text.lower():
+                ids.append(self.graph.resolve(name))
+        rec = {"text": text, "author": author, "targets": sorted({i for i in ids if i}), "state": "HIPOTESE",
+               "rule": "Proposta registrada. Não muda nenhum status: só conta quando virar teorema Lean sem hipóteses "
+                       "e o portão do M-Core aceitar.", "mcore_commit": self.src.commit}
+        e = self.journal.append("proposta", rec)
+        return {**rec, "seq": e["seq"], "hash": e["hash"]}
