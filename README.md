@@ -37,6 +37,7 @@ Variáveis:
 | `SHANTI_DATA` | `./data` | onde fica o diário (`journal.jsonl`) |
 | `SHANTI_TOKEN` | — | se definido, as rotas POST exigem o cabeçalho `X-Shanti-Token` |
 | `MCORE_REGISTRO_REF` | — | revisão git de onde ler `registro/GLOBAL_STATE.json` quando ele ainda não está na cópia (ex.: a branch do PR que o gerou) |
+| `MCORE_GRAFO_REF` | — | revisão git de onde ler a matriz 7×7 entre problemas (`atk-kernel/mcnf/execucoes/grafo-*.json`) |
 | `SHANTI_LLM` | — | `claude` liga o motor de conversa com Claude (precisa do pacote `anthropic` e de credencial: `ant auth login` ou `ANTHROPIC_API_KEY`; é cobrado por uso) |
 | `SHANTI_MODEL` | `claude-opus-5-5` | modelo do motor Claude |
 
@@ -52,7 +53,7 @@ MCORE_PATH=vendor/m-core python3 -m unittest discover -s tests # inclui o teste 
 ## Conversa
 
 `estado` · `rota FINAL_ROOT` · `o que falta para BSD` · `O6` · `convergência` · `censo` · `kernel` ·
-`avaliar 0/0` · `avaliar O1m ∧ B1` · `cota O1m 200 45` · `cota B2 300` · `validar` · `agente` ·
+`eixos` · `avaliar 0/0` · `avaliar O1m ∧ B1` · `cota O1m 200 45` · `cota B2 300` · `validar` · `agente` ·
 `proponho: ...` · `diário` · `ajuda`. Com `SHANTI_LLM=claude`, perguntas abertas vão para o Claude, que só lê o
 M-Core pelos mesmos programas e só registra propostas como HIPÓTESE.
 

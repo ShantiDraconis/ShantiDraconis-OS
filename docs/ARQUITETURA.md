@@ -102,6 +102,15 @@ Toda cota é evidência numérica e não muda estado.
 | I = (½, ½): V = F = 0, C = N = ½ | lote 003 (retorno de worker ainda não verificado no M-Core) |
 | estado → vetor | campo `vetor` do registro único |
 
+## Eixos
+
+Cada problema tem o seu eixo e todos coexistem: o estado global é o produto de 7 bireticulados V/F/C/N
+(`eixos`), um vetor por linha, com ∧, ∨ e ¬ aplicados eixo a eixo (`axes_op`). O encontro dos 7 eixos (∧) é o
+que a condição `statement` de `VERIFIED_INDEX` exige. Um eixo só influencia outro por aresta cruzada provada:
+a matriz 7×7 de `atk-kernel/mcnf/grafo.py` (execução `grafo-*.json`, na cópia ou em `MCORE_GRAFO_REF`) lista as
+arestas entre problemas; enquanto o estado da célula for textual e não verificado, o acoplamento é zero e os
+eixos são independentes.
+
 ## Grafo bidirecional
 
 Nós: `FINAL_ROOT`, portões (`CLOSED_MATH`, `VERDE_FIEL`), 7 linhas, pontes (B*), produtores (O*), ligações

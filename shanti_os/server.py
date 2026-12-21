@@ -60,6 +60,8 @@ def make_handler(system, chat, token=None):
                     return self._send(200, system.run("no", {"id": q.get("id", "")}, record=False)["output"])
                 if u.path == "/api/rota":
                     return self._send(200, system.run("rota", {"target": q.get("alvo", "FINAL_ROOT")}, record=False)["output"])
+                if u.path == "/api/eixos":
+                    return self._send(200, system.run("eixos", record=False)["output"])
                 if u.path == "/api/convergencia":
                     return self._send(200, system.run("convergencia", record=False)["output"])
                 if u.path == "/api/programas":

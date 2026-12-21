@@ -26,6 +26,7 @@ HELP = """Posso consultar e rodar a lógica de fechamento do M-Core. Exemplos:
 - `avaliar 0/0`, `avaliar 0*inf` — estado na álgebra do indeterminado (tabelas do Lean do M-Core)
 - `avaliar O1m ∧ B1`, `avaliar ¬RH`, `avaliar I` — valor (V, F, C, N) da proposição, com soma 1
 - `cota O1m 200 45` (N, dígitos) ou `cota B2 300` — cálculo numérico reproduzível; evidência, não prova
+- `eixos` — os 7 eixos (V, F, C, N), um por problema, e o acoplamento provado entre eles
 - `validar` — confere o registro único do M-Core sem recompilar
 - `agente` — roda a composição de rotas do agente Shanti Draconis
 - `proponho: ...` — registra uma ideia como HIPÓTESE no diário, ligada às obrigações citadas
@@ -125,6 +126,23 @@ def _fmt_logic(r):
     return "\n".join(out)
 
 
+def _fmt_axes(r):
+    out = ["Cada problema tem o seu eixo, e os 7 coexistem: o estado global é o produto dos vetores (V, F, C, N), "
+           "com operações eixo a eixo.", "", "| Eixo | Estado | (V, F, C, N) | Quantitativo | Residual |", "|---|---|---|---|---|"]
+    for k, v in r["eixos"].items():
+        out.append(f"| {v['problema']} | {v['estado']} | {_vfcn(v)} | {v.get('quantitativo') if v.get('quantitativo') is not None else '—'}"
+                   f"{'%' if v.get('quantitativo') is not None else ''} | {', '.join(v.get('residual') or []) or '—'} |")
+    e = r["encontro_dos_eixos"]
+    out.append(f"\nEncontro dos 7 eixos (∧): {_vfcn(e)}. {e['leitura']}.")
+    if r["acoplamento"]:
+        out.append("Arestas cruzadas no grafo de declarações: " + "; ".join(
+            f"{k}: {c['arestas']} ({'provada' if c['provada'] else c['estado']})" for k, c in r["acoplamento"].items()
+            if "fundamentos" not in k) + ".")
+    out.append("Acoplamento provado: " + (", ".join(r["acoplamento_provado"]) or
+                                          "nenhum; os eixos são independentes até uma aresta cruzada ser aceita pelo kernel") + ".")
+    return "\n".join(out)
+
+
 def _fmt_cota(r):
     res, err, ref = r["resultado"], r["erro"], r.get("comparacao_tabela_gravada")
     head = f"**Cota {r['cota']}** ({r['natureza']})\n{r['objeto']}\nParâmetros: {r['parametros']}"
@@ -186,6 +204,11 @@ class DeterministicEngine:
             if r["process"]["status"] != "ok":
                 return {"text": r["output"]["error"]}
             return {"text": _fmt_cota(r["output"]), "data": r}
+        if re.match(r"^eixos?\b", t):
+            r = o.run("eixos")
+            if r["process"]["status"] != "ok":
+                return {"text": r["output"]["error"]}
+            return {"text": _fmt_axes(r["output"]), "data": r}
         if re.match(r"^validar\b", t):
             r = o.run("validar")
             return {"text": _fmt_validate(r["output"]), "data": r}
@@ -380,7 +403,7 @@ class Chat:
     def ask(self, text, conversation="default"):
         text = (text or "").strip()[:8000]
         # comandos diretos sempre pelo motor determinístico (exatos e sem custo)
-        direct = re.match(r"^(avaliar|avalie|calcule|cota|validar|agente|estados|estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
+        direct = re.match(r"^(eixos?|avaliar|avalie|calcule|cota|validar|agente|estados|estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
         eng = self.fallback if direct or self.engine.name == "deterministico" else self.engine
         try:
             out = eng.answer(text, conversation)

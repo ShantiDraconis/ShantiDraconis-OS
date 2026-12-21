@@ -47,6 +47,7 @@ class ShantiOS:
             "validar": (self.p_validate, "Valida o registro único do M-Core: sem nulos, entradas atuais, evidências de kernel ainda válidas, CLOSED_MATH só pelo juiz."),
             "agente": (self.p_agent, "Roda o agente Shanti Draconis (composição de rotas, composicao.py) sobre repositórios git locais. Arg: repos (lista de caminhos .git)."),
             "cota": (self.p_cota, "Cálculo numérico reproduzível de uma cota (evidência, não prova). Args: cota (O1m, B2) e parâmetros (nmax, prec | pmax)."),
+            "eixos": (self.p_axes, "Estado global como 7 eixos (V, F, C, N), um por problema, no produto de bireticulados; acoplamento só por arestas cruzadas provadas."),
             "logica": (self.p_logic, "Avalia na álgebra do indeterminado: expressão de estados (ex.: 0/0, 0*inf) ou proposição V/F/C/N (ex.: O1m ∧ B1). Arg: expr."),
         }
 
@@ -272,6 +273,57 @@ class ShantiOS:
                 "linhas": lines, "saida_sha256": sha, "saida_arquivo": f"agente/composicao-{sha[:16]}.json",
                 "natureza": "leitura textual das rotas; candidatos para o kernel, não certificado",
                 "certificado_emitido": full.get("certificado_emitido", False)}
+
+    PROVEN_EDGE = ("verificado", "VERIFIED", "provada", "kernel")
+
+    def p_axes(self):
+        """Cada problema tem o seu eixo; todos coexistem. Estado global = produto dos 7 vetores; operações
+        componente a componente; acoplamento entre eixos só pelas arestas cruzadas provadas."""
+        a = self.algebra
+        j = self.judged()
+        axes = {}
+        for l in j["lines"]:
+            v = l.get("vetor")
+            if v:
+                pro, contra = a.from_vfcn(v["verdadeiro"], v["falso"], v["coexistente"], v["nada"])
+            else:
+                pro, contra, _ = self._prop_lookup(l["id"])
+            reg_line = (((self.registry or {}).get("data") or {}).get("linhas") or {}).get(l["id"]) or {}
+            axes[l["id"]] = {"problema": l["problem"], "estado": l["final_state"], **a.vec(pro, contra),
+                             "quantitativo": reg_line.get("quantitativo"), "residual": reg_line.get("residual")}
+        g = registry.load_cross_graph(self.src)
+        coupling, proven = {}, []
+        if g:
+            m = g["data"].get("matriz_7x7") or {}
+            for i, row in m.items():
+                for k, cell in row.items():
+                    if i == k or i not in axes or k not in axes or not cell.get("arestas"):
+                        continue
+                    ok = any(w in str(cell.get("estado", "")) for w in self.PROVEN_EDGE) and \
+                        "nao_verificado" not in str(cell.get("estado", ""))
+                    coupling[f"{i}→{k}"] = {"arestas": cell["arestas"], "estado": cell.get("estado"), "provada": ok,
+                                            "exemplos": [e.get("teorema") for e in (cell.get("exemplos") or [])][:3]}
+                    if ok:
+                        proven.append(f"{i}→{k}")
+        meet = a.conj([tuple(x["pro_contra"]) for x in axes.values()])
+        return {"estrutura": "produto de 7 bireticulados V/F/C/N, um por problema; operações componente a componente",
+                "eixos": axes, "acoplamento": coupling, "acoplamento_provado": proven,
+                "eixos_independentes": not proven,
+                "fonte_acoplamento": g["origin"] if g else "matriz 7×7 ausente (atk-kernel/mcnf/grafo.py)",
+                "encontro_dos_eixos": {**a.vec(*meet), "leitura": "∧ dos 7 eixos: é o que a condição `statement` de "
+                                       "VERIFIED_INDEX exige (todos em V = 1)"},
+                "regras": "eixo a eixo: ∧ = (mín pró, máx contra), ¬ troca pró e contra (convergencia.py); "
+                          "sem aresta cruzada provada, nenhum eixo altera outro"}
+
+    def axes_op(self, op, other=None):
+        """Operação componente a componente no produto: ¬ de cada eixo, ou ∧/∨ com outro estado global."""
+        a = self.algebra
+        mine = {k: tuple(v["pro_contra"]) for k, v in self.p_axes()["eixos"].items()}
+        if op == "nao":
+            return {k: a.vec(*a.neg(v)) for k, v in mine.items()}
+        theirs = {k: tuple(v) for k, v in (other or {}).items()}
+        f = a.conj if op == "e" else a.disj
+        return {k: a.vec(*f([mine[k], theirs.get(k, mine[k])])) for k in mine}
 
     def p_cota(self, cota="O1m", **params):
         return cotas.run(self.src, cota, **params)

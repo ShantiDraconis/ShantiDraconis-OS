@@ -67,6 +67,13 @@ async function loadPanel() {
       <div class="small"><code>${esc(l.statement)}</code></div><div class="muted small">${esc(l.final_state_reason)}</div><div class="pieces">${pcs}</div></div>`;
   }).join("");
   document.querySelectorAll(".card").forEach(c => c.onclick = () => { askText(`rota ${c.dataset.line}`); $('nav button[data-tab="conversa"]').click(); });
+  const ax = await api("/api/eixos");
+  const seg = (w, cls, t) => `<i class="${cls}" style="width:${w * 100}%" title="${t} ${Math.round(w * 100)}%"></i>`;
+  $("#eixos").innerHTML = Object.entries(ax.eixos).map(([k, v]) => `<div class="bar"><span>${esc(k)}</span>
+      <div class="stack">${seg(v.VFCN[0], "v", "V")}${seg(v.VFCN[1], "f", "F")}${seg(v.VFCN[2], "c", "C")}${seg(v.VFCN[3], "n", "N")}</div>
+      <b class="small">${esc(v.estado)}</b></div>`).join("")
+    + `<p class="small">Encontro dos eixos (∧): (${ax.encontro_dos_eixos.VFCN.join(", ")}) · acoplamento provado: ${esc(ax.acoplamento_provado.join(", ") || "nenhum, eixos independentes")}</p>`
+    + `<p class="small muted">Legenda: <span class="v">■</span> V <span class="f">■</span> F <span class="c">■</span> C <span class="n">■</span> N</p>`;
   const c = await api("/api/convergencia");
   if (!c.available) { $("#conv").textContent = "indisponível: " + (c.reason || ""); return; }
   const cs = c.summary;

@@ -258,6 +258,13 @@ class RealMCoreTest(unittest.TestCase):
         self.assertEqual(c["comparacao_tabela_gravada"]["max_abs_diff"], "0E-45")
         c = s.run("cota", {"cota": "B2", "pmax": 110})["output"]
         self.assertEqual(c["resultado"]["irregulares"], [37, 59, 67, 101, 103])
+        ax = s.run("eixos")["output"]
+        self.assertEqual(len(ax["eixos"]), 7)
+        for v in ax["eixos"].values():
+            self.assertAlmostEqual(sum(v["VFCN"]), 1)
+        self.assertEqual(ax["eixos_independentes"], not ax["acoplamento_provado"])
+        neg = s.axes_op("nao")
+        self.assertEqual(set(neg), set(ax["eixos"]))
         a = s.run("agente")["output"]
         self.assertFalse(a["inconsistencia"]["False_estabelecido"])
         self.assertEqual(set(a["linhas"]), {"RH", "Beal", "NS", "PNP", "Hodge", "BSD", "YM"})

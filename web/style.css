@@ -39,3 +39,6 @@ button{background:var(--accent);color:#0b0d12;border:0;border-radius:6px;padding
 .tree div:hover{background:#222733}.tree .h{color:var(--muted);font-size:11px;cursor:default;margin-top:8px}
 .node{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;min-height:200px;overflow:auto}
 .link{color:var(--accent);cursor:pointer}
+.stack{display:flex}.stack i{height:100%}
+i.v,span.v{background:var(--ok);color:var(--ok)}i.f,span.f{background:var(--bad);color:var(--bad)}
+i.c,span.c{background:var(--accent);color:var(--accent)}i.n,span.n{background:#3a4050;color:#5a6274}

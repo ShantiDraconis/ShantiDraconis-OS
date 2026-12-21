@@ -127,3 +127,28 @@ def validate(source, reg, judged=None):
             "evidencias_kernel": evid, "evidencias_com_fonte_alterada": stale,
             "closed_math_sem_juiz": unbacked,
             "evidencias_alteradas_na_copia_em_uso": stale_wt, "resumo": d.get("resumo")}
+
+
+def load_cross_graph(source, ref=None):
+    """Matriz 7×7 entre problemas (atk-kernel/mcnf/grafo.py): execuções/grafo-*.json mais recente, na cópia ou em
+    MCORE_GRAFO_REF."""
+    ref = ref if ref is not None else os.environ.get("MCORE_GRAFO_REF", "")
+    folder = "atk-kernel/mcnf/execucoes"
+    if ref:
+        listing = _git(source.root, "ls-tree", "--name-only", f"{ref}:{folder}") or ""
+        names = sorted(n for n in listing.split() if n.startswith("grafo-") and n.endswith(".json"))
+        if not names:
+            return None
+        rel = f"{folder}/{names[-1]}"
+        text = _git(source.root, "show", f"{ref}:{rel}")
+        blob = (_git(source.root, "rev-parse", f"{ref}:{rel}") or "").strip()
+        return {"data": json.loads(text), "origin": {"ref": ref, "path": rel, "blob": blob}} if text else None
+    d = os.path.join(source.root, folder)
+    names = sorted(n for n in os.listdir(d) if n.startswith("grafo-") and n.endswith(".json")) if os.path.isdir(d) else []
+    if not names:
+        return None
+    rel = f"{folder}/{names[-1]}"
+    with open(os.path.join(source.root, rel), encoding="utf-8") as f:
+        data = json.load(f)
+    return {"data": data, "origin": {"ref": "árvore de trabalho", "path": rel,
+                                     "blob": git_blob_sha(os.path.join(source.root, rel))}}
