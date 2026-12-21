@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 from .io import load_json
+from . import states
 
 
 def _load_module(path, name):
@@ -64,10 +65,21 @@ def run_universal_green(source):
                       "state": state, "judge_label": label, "gate": g, "estado_juiz": ln["estado"],
                       "bridges": ln["bridges"], "obligations": ln["obligations"], "linking": ln["linking"],
                       "subgates": ln["subgates"], "producer": ln["producer"]})
+    for l in lines:
+        l["final_state"] = states.line_state(l)
+        l["final_state_meaning"] = states.MEANING[l["final_state"]]
+    summary = dict(res["summary"])
+    gate_present = bool(res["final_root_gate"].get("present"))
+    fr = states.final_root_state(summary, {l["id"]: l["final_state"] for l in lines}, gate_present)
+    fr["lean"] = {"type": "ATK.FinalRootSpec.FINAL_ROOT", "exactness": "ATK.FinalRootSpec.final_root_nonempty_iff",
+                  "file": "atk-kernel/ATK/FinalRootSpec.lean"}
+    summary["FINAL_ROOT"] = fr  # nunca null: o estado da obrigação Nonempty (FINAL_ROOT S)
     out = {"judge": "atk-kernel/scripts/universal_green.py (M-Core)", "source": source.describe(),
-           "kernel_environment": env, "inputs": inputs, "summary": res["summary"], "lines": lines,
+           "kernel_environment": env, "inputs": inputs, "summary": summary, "lines": lines,
+           "closed_math_gate_state": "VERIFICATION_REQUIRED" if gate_present and not res["final_root_gate"].get("ok")
+           else "CLOSED_MATH" if res["final_root_gate"].get("ok") else "PROOF_REQUIRED",
            "final_root_gate": res["final_root_gate"], "fiel": res["fiel"], "certificate_issued_here": False}
-    out["output_sha256"] = _digest({"summary": res["summary"], "lines": [(l["id"], l["state"]) for l in lines]})
+    out["output_sha256"] = _digest({"summary": summary, "lines": [(l["id"], l["final_state"]) for l in lines]})
     return out
 
 

@@ -14,10 +14,9 @@ import time
 from . import judge
 from .graph import Graph
 from .io import read_text
+from . import states
 from .journal import Journal
 
-CLOSED_REGISTRY = {"CLOSED", "PROVADA_NO_KERNEL"}
-OPEN_MATH = {"OPEN_MATH"}
 
 
 def _now():
@@ -54,7 +53,12 @@ class ShantiOS:
 
     def judged(self):
         if self._judge is None:
-            self._judge = judge.run_universal_green(self.src)
+            j = judge.run_universal_green(self.src)
+            for l in j["lines"]:
+                for piece in l["bridges"] + l["obligations"] + ([l["linking"]] if l["linking"] else []):
+                    n = self.graph.nodes.get(piece["id"], {})
+                    piece["state"] = n.get("state", "PARAMETER_UNRESOLVED")
+            self._judge = j
         return self._judge
 
     def run(self, program, args=None, record=True):
@@ -110,19 +114,12 @@ class ShantiOS:
     def _piece(self, pid_):
         n = self.graph.nodes[pid_]
         st = n.get("registered_status")
-        if st in CLOSED_REGISTRY:
-            cat = "registrada como fechada (registro; o juiz da linha decide)"
-        elif st in OPEN_MATH:
-            cat = "matemática em aberto"
-        elif st is None:
-            cat = "sem registro"
-        else:
-            cat = "parcial ou fora do kernel"
         proof = n.get("proof_theorem")
         aud = self.graph.audit.get(proof) if proof else None
-        return {"id": pid_, "kind": n.get("kind_label"), "registered_status": st, "category": cat,
+        return {"id": pid_, "kind": n.get("kind_label"), "registered_status": st,
+                "state": n["state"], "category": f"{n['state']}: {states.MEANING[n['state']]} ({n['state_reason']})",
                 "lean": n.get("lean"), "proof_theorem": proof,
-                "saved_audit": aud, "pending": st not in CLOSED_REGISTRY}
+                "saved_audit": aud, "pending": n["state"] != "VERIFIED"}
 
     def p_route(self, target="FINAL_ROOT"):
         nid = self.graph.resolve(target)
@@ -135,13 +132,16 @@ class ShantiOS:
             for ln in self.graph.lines():
                 j = jl[ln["line"]]
                 pieces = [self._piece(p) for p in sorted(self.graph.down["linha:" + ln["line"]]) if not p.startswith("decl:")]
-                lines.append({"line": ln["line"], "problem": ln["problem"], "state": j["state"],
+                lines.append({"line": ln["line"], "problem": ln["problem"], "state": j["final_state"],
                               "judge_label": j["judge_label"],
                               "pending": [x["id"] for x in pieces if x["pending"]]})
             cm = self.graph.nodes["CLOSED_MATH"]
-            return {"target": "FINAL_ROOT", "rule": "FINAL_ROOT só existe se as 7 linhas estiverem fechadas pelo juiz "
-                    "e o portão CLOSED_MATH compilar sem hipóteses (universal_green.py).",
-                    "closed_math_gate": {"file": cm["gate_file"], "present": cm["gate_present"]},
+            return {"target": "FINAL_ROOT", "rule": "FINAL_ROOT S é um tipo; fechar é demonstrar Nonempty (FINAL_ROOT S) "
+                    "(ATK.FinalRootSpec.final_root_nonempty_iff). O juiz (universal_green.py) só certifica com as 7 linhas "
+                    "fechadas e o portão CLOSED_MATH compilado sem hipóteses.",
+                    "final_root": self.judged()["summary"]["FINAL_ROOT"],
+                    "closed_math_gate": {"file": cm["gate_file"], "present": cm["gate_present"],
+                                         "state": self.judged()["closed_math_gate_state"]},
                     "summary": self.judged()["summary"], "lines": lines}
         if n["type"] == "linha":
             j = jl[n["line"]]
@@ -151,7 +151,7 @@ class ShantiOS:
             if tpl and os.path.isfile(os.path.join(self.src.kernel, tpl)):
                 tpl_text = read_text(os.path.join(self.src.kernel, tpl))[:6000]
             return {"target": n["line"], "problem": n["problem"], "statement": n["statement"],
-                    "judge_state": j["state"], "judge_label": j["judge_label"], "gate": j["gate"],
+                    "judge_state": j["final_state"], "judge_label": j["judge_label"], "gate": j["gate"],
                     "producer": n["producer"], "producer_equivalence": n["producer_equivalence"],
                     "producer_note": n.get("producer_note"),
                     "warning": ("O produtor é equivalente ao enunciado pela declaração acima: fechar o produtor é "

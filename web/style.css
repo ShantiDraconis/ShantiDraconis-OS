@@ -16,11 +16,13 @@ pre{background:#11141a;border:1px solid var(--line);padding:10px;border-radius:6
 .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;cursor:pointer}
 .card:hover{border-color:var(--accent)}
 .state{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;border:1px solid}
-.FECHADA{color:var(--ok);border-color:var(--ok)}.ABERTA{color:var(--warn);border-color:var(--warn)}
-.REFUTADA,.INCONSISTENTE{color:var(--bad);border-color:var(--bad)}
+.CLOSED_MATH,.VERIFIED{color:var(--ok);border-color:var(--ok)}
+.VERIFICATION_REQUIRED,.WITNESS_REQUIRED,.PROOF_REQUIRED,.PARAMETER_UNRESOLVED{color:var(--warn);border-color:var(--warn)}
+.OPEN_MATH{color:var(--accent);border-color:var(--accent)}
+.REFUTED,.REFUTADA{color:var(--bad);border-color:var(--bad)}
 .pieces{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}
 .piece{font-size:11px;padding:1px 6px;border-radius:4px;border:1px solid var(--line);color:var(--muted)}
-.piece.closed{color:var(--ok);border-color:#2b5f45}.piece.openmath{color:var(--bad);border-color:#6a3530}
+
 .bar{display:flex;align-items:center;gap:8px;margin:4px 0}.bar span{width:60px;color:var(--muted)}
 .bar div{flex:1;height:8px;background:#222733;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 .log{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;height:60vh;overflow:auto}

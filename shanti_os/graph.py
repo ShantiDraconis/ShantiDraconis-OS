@@ -14,6 +14,7 @@ import re
 from collections import defaultdict
 
 from .io import load_json, read_lines
+from . import states
 
 DECL = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe|nonrec)\s+)*"
                   r"(theorem|lemma|def|abbrev|structure|inductive|class|instance|axiom|opaque)\s+([^\s:({\[]+)")
@@ -123,6 +124,9 @@ class Graph:
                                      "gate_theorem": g["final_root"]["gate_theorem"],
                                      "gate_present": os.path.isfile(os.path.join(self.src.kernel, g["final_root"]["gate_file"]))}
         self._edge("FINAL_ROOT", "CLOSED_MATH")
+        for name in ("ATK.FinalRootSpec.FINAL_ROOT", "ATK.FinalRootSpec.final_root_nonempty_iff"):
+            if name in self.decls:
+                self._edge("FINAL_ROOT", self._decl_node(name))
         fiel = g["universal_green_fiel"]
         self.nodes["VERDE_FIEL"] = {"id": "VERDE_FIEL", "type": "portao", "label": "Verde fiel (RH ∧ Beal)",
                                     "gate_file": fiel["gate_file"], "gate_theorem": fiel["gate_theorem"],
@@ -136,6 +140,8 @@ class Graph:
                                "proof_theorem": o.get("proof_theorem"), "progress": o.get("progress"),
                                "human_review": o.get("revisao_humana"),
                                "provenance": self.src.provenance("atk-kernel/scripts/obligations.json")}
+            st, why = states.obligation_state(o, self.audit.get(o.get("proof_theorem")))
+            self.nodes[nid]["state"], self.nodes[nid]["state_reason"] = st, why
             for name in self._idents(o.get("lean")):
                 self._edge(nid, self._decl_node(name))
             if o.get("proof_theorem"):
@@ -164,8 +170,9 @@ class Graph:
                 pieces += list(sg.get("bridges", [])) + list(sg.get("obligations", []))
             for p in dict.fromkeys(pieces):
                 if p not in self.nodes:
-                    self.nodes[p] = {"id": p, "type": "obrigacao", "registered_status": None,
-                                     "note": "citado em terminal_gates.json mas ausente de obligations.json"}
+                    self.nodes[p] = {"id": p, "type": "obrigacao", "registered_status": "AUSENTE_DO_REGISTRO",
+                                     "state": "PARAMETER_UNRESOLVED",
+                                     "state_reason": "citado em terminal_gates.json mas ausente de obligations.json"}
                 self._edge(lid, p)
             if ln.get("producer_equivalence"):
                 self._edge(lid, self._decl_node(ln["producer_equivalence"]))

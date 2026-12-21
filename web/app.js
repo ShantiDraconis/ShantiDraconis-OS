@@ -53,15 +53,17 @@ async function loadPanel() {
   const s = STATE = await api("/api/estado");
   const sm = s.summary, env = s.kernel_environment;
   $("#commit").textContent = `M-Core ${(s.source.commit || "?").slice(0, 10)} · ${s.source.branch || ""}`;
-  $("#root").innerHTML = `<div class="big">FINAL_ROOT = ${esc(sm.FINAL_ROOT || "null")}</div>
+  const fr = sm.FINAL_ROOT;
+  $("#root").innerHTML = `<div class="big">FINAL_ROOT <span class="state ${esc(fr.state)}">${esc(fr.state)}</span></div>
+    <div><code>Nonempty (FINAL_ROOT S)</code> — ${fr.state === "CLOSED_MATH" ? "certificado " + esc(fr.certificate_sha256) : esc(fr.text)}</div>
+    <div class="small muted">Tipo <code>${esc(fr.lean.type)}</code> · exatidão <code>${esc(fr.lean.exactness)}</code> · portão CLOSED_MATH ${esc(s.closed_math_gate_state)}</div>
     <div>UNIVERSAL_GREEN = ${sm.UNIVERSAL_GREEN} · linhas fechadas pelo juiz ${esc(sm.LINES_GREEN)} · pontes no kernel (registro) ${esc(sm.BRIDGES_IN_KERNEL)} · produtores abertos ${esc(sm.PRODUCERS_OPEN)} · ligações abertas ${esc(sm.LINKINGS_OPEN)}</div>
     <div class="muted small">Kernel Lean aqui: ${env.lake ? "disponível" : "indisponível"} · saída de compilação: ${env.file_status ? "presente" : "ausente"} · hash da avaliação ${esc(s.output_sha256.slice(0, 12))}</div>`;
   $("#lines").innerHTML = s.lines.map(l => {
     const pcs = [...l.bridges, ...l.obligations, ...(l.linking ? [l.linking] : [])].map(p => {
-      const c = ["CLOSED", "PROVADA_NO_KERNEL"].includes(p.status) ? "closed" : p.status === "OPEN_MATH" ? "openmath" : "";
-      return `<span class="piece ${c}" title="registro: ${esc(p.status)}">${esc(p.id)}</span>`;
+      return `<span class="piece ${esc(p.state)}" title="${esc(p.state)} · registro: ${esc(p.status)}">${esc(p.id)}</span>`;
     }).join("");
-    return `<div class="card" data-line="${esc(l.id)}"><div><b>${esc(l.problem)}</b> <span class="state ${esc(l.state)}">${esc(l.state)}</span></div>
+    return `<div class="card" data-line="${esc(l.id)}"><div><b>${esc(l.problem)}</b> <span class="state ${esc(l.final_state)}">${esc(l.final_state)}</span></div>
       <div class="small"><code>${esc(l.statement)}</code></div><div class="muted small">${esc(l.judge_label)}</div><div class="pieces">${pcs}</div></div>`;
   }).join("");
   document.querySelectorAll(".card").forEach(c => c.onclick = () => { askText(`rota ${c.dataset.line}`); $('nav button[data-tab="conversa"]').click(); });
@@ -91,7 +93,7 @@ async function loadGraph() {
   const g = await api("/api/grafo");
   const groups = {raiz: "Raiz", portao: "Portões", linha: "Linhas", obrigacao: "Pontes, produtores e ligações", declaracao: "Declarações Lean"};
   $("#tree").innerHTML = Object.entries(groups).map(([t, h]) => `<div class="h">${h}</div>` +
-    g.nodes.filter(n => n.type === t).map(n => `<div data-id="${esc(n.id)}">${esc(n.id.replace(/^(decl|linha):/, ""))}${n.registered_status ? ` <span class="muted small">${esc(n.registered_status)}</span>` : ""}</div>`).join("")).join("");
+    g.nodes.filter(n => n.type === t).map(n => `<div data-id="${esc(n.id)}">${esc(n.id.replace(/^(decl|linha):/, ""))}${n.state ? ` <span class="muted small">${esc(n.state)}</span>` : ""}</div>`).join("")).join("");
   $("#tree").querySelectorAll("[data-id]").forEach(d => d.onclick = () => showNode(d.dataset.id));
 }
 async function showNode(id) {
@@ -101,7 +103,8 @@ async function showNode(id) {
   const rows = Object.entries(n).filter(([k, v]) => !["depends_on", "used_by", "transitive_dependencies", "transitive_dependents", "provenance", "gate_provenance", "judge"].includes(k) && v !== null && v !== "")
     .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("");
   $("#node").innerHTML = `<h3>${esc(n.id)}</h3>` +
-    (n.judge ? `<p>Juiz: <span class="state ${esc(n.judge.state)}">${esc(n.judge.state)}</span> ${esc(n.judge.judge_label)}</p>` : "") +
+    (n.judge ? `<p>Juiz: <span class="state ${esc(n.judge.final_state)}">${esc(n.judge.final_state)}</span> ${esc(n.judge.judge_label)}</p>` : "") +
+    (n.state ? `<p>Estado: <span class="state ${esc(n.state)}">${esc(n.state)}</span> ${esc(n.state_reason)}</p>` : "") +
     (pv ? `<p class="small">Fonte: ${pv.url ? `<a class="link" href="${esc(pv.url)}" target="_blank" rel="noopener">${esc(pv.path)}${pv.line ? ":" + pv.line : ""}</a>` : esc(pv.path)} · blob <code>${esc((pv.blob || "").slice(0, 12))}</code> · commit <code>${esc((pv.commit || "").slice(0, 12))}</code></p>` : "") +
     `<table>${rows}</table><p><b>Depende de:</b> ${link(n.depends_on)}</p><p><b>Usado por:</b> ${link(n.used_by)}</p>
      <p class="small muted">Transitivo ↓ ${n.transitive_dependencies.length} · ↑ ${n.transitive_dependents.length}</p>`;

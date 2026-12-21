@@ -17,6 +17,7 @@ from shanti_os.journal import Journal  # noqa: E402
 from shanti_os.server import make_handler  # noqa: E402
 from shanti_os.source import Source  # noqa: E402
 from shanti_os.system import ShantiOS  # noqa: E402
+from shanti_os.states import STATES  # noqa: E402
 
 
 def make(verdict=None):
@@ -77,6 +78,40 @@ class JudgeTest(unittest.TestCase):
         self.assertIn("sorry", r["gate_template"]["text"])
         self.assertIsNotNone(r["warning"])  # produtor equivalente ao enunciado
         self.assertEqual(s.run("rota", {"target": "nada"})["process"]["status"], "erro")
+
+
+class StatesTest(unittest.TestCase):
+    def test_obligation_states(self):
+        g = make().graph
+        self.assertEqual(g.nodes["B1"]["state"], "VERIFIED")  # registro fechado + auditoria padrão salva
+        self.assertEqual(g.nodes["O1m"]["state"], "VERIFICATION_REQUIRED")  # registro fechado sem teorema de prova
+        self.assertEqual(g.nodes["O6"]["state"], "OPEN_MATH")
+
+    def test_line_and_root_states(self):
+        out = make({"RH": True}).run("juiz")["output"]
+        self.assertEqual({l["id"]: l["final_state"] for l in out["lines"]}, {"RH": "CLOSED_MATH", "BSD": "PROOF_REQUIRED"})
+        fr = out["summary"]["FINAL_ROOT"]
+        self.assertEqual(fr["state"], "WITNESS_REQUIRED")
+        self.assertEqual(fr["missing_lines"], ["BSD"])
+        out = make({}).run("juiz")["output"]
+        self.assertEqual({l["id"]: l["final_state"] for l in out["lines"]}, {"RH": "VERIFICATION_REQUIRED", "BSD": "PROOF_REQUIRED"})
+
+    def test_no_null_anywhere(self):
+        s = make()
+        out = s.run("juiz")["output"]
+        self.assertIsInstance(out["summary"]["FINAL_ROOT"], dict)
+        for l in out["lines"]:
+            self.assertIn(l["final_state"], STATES)
+            for p in l["bridges"] + l["obligations"]:
+                self.assertIn(p["state"], STATES)
+        for n in s.graph.nodes.values():
+            if n["type"] == "obrigacao":
+                self.assertIn(n["state"], STATES)
+        c = Chat(s, DeterministicEngine(s))
+        for q in ("estado", "rota FINAL_ROOT", "rota RH", "O6", "estados"):
+            txt = c.ask(q)["text"]
+            self.assertNotIn("= null", txt)
+            self.assertNotRegex(txt, r"\bNone\b|\bnull\b")
 
 
 class ChatTest(unittest.TestCase):
@@ -163,6 +198,10 @@ class RealMCoreTest(unittest.TestCase):
                 self.assertNotEqual(l["state"], "FECHADA")
         self.assertTrue(s.run("convergencia")["output"]["available"])
         self.assertEqual(s.graph.stats()["declarations_not_found"], [])
+        self.assertIn(out["summary"]["FINAL_ROOT"]["state"], STATES)
+        for n in s.graph.nodes.values():
+            if n["type"] == "obrigacao":
+                self.assertIn(n["state"], STATES)
 
 
 if __name__ == "__main__":

@@ -12,9 +12,12 @@ import os
 import re
 import unicodedata
 
+from . import states
+
 HELP = """Posso consultar e rodar a lógica de fechamento do M-Core. Exemplos:
 
 - `estado` — FINAL_ROOT e as 7 linhas, como o juiz (universal_green.py) as vê agora
+- `estados` — os oito estados de obrigação e o que cada um significa
 - `rota BSD` ou `o que falta para Riemann` — peças pendentes da linha, portão e esqueleto do teorema terminal
 - `O6`, `B1`, `L4` — uma obrigação com status registrado, declarações Lean, arquivo, linha e commit
 - `convergência` — vetores V/F/C/N de CLOSED_MATH e OPEN_MATH
@@ -34,13 +37,17 @@ def _norm(t):
 def _fmt_status(judged):
     s = judged["summary"]
     env = judged["kernel_environment"]
-    out = [f"**FINAL_ROOT = {s['FINAL_ROOT'] or 'null'}** · UNIVERSAL_GREEN = {str(s['UNIVERSAL_GREEN']).lower()} · "
-           f"linhas fechadas pelo juiz: {s['LINES_GREEN']}",
+    fr = s["FINAL_ROOT"]
+    head = (f"**FINAL_ROOT: CLOSED_MATH** (certificado `{fr['certificate_sha256'][:16]}`)" if fr["state"] == "CLOSED_MATH"
+            else f"**FINAL_ROOT: {fr['state']}** — {fr['text']}")
+    out = [head,
+           f"UNIVERSAL_GREEN = {str(s['UNIVERSAL_GREEN']).lower()} · linhas fechadas pelo juiz: {s['LINES_GREEN']} · "
+           f"portão CLOSED_MATH: {judged['closed_math_gate_state']}",
            f"Pontes no kernel (registro): {s['BRIDGES_IN_KERNEL']} · produtores abertos: {s['PRODUCERS_OPEN']} · "
            f"ligações abertas: {s['LINKINGS_OPEN']}", "",
-           "| Linha | Estado (juiz) | Motivo |", "|---|---|---|"]
+           "| Linha | Estado | Motivo (juiz) |", "|---|---|---|"]
     for l in judged["lines"]:
-        out.append(f"| {l['problem']} | {l['state']} | {l['judge_label']} |")
+        out.append(f"| {l['problem']} | {l['final_state']} | {l['judge_label']} |")
     src = judged["source"]
     out += ["", f"M-Core `{(src['commit'] or '?')[:12]}` ({src['branch']}). Kernel Lean aqui: "
             + ("disponível" if env["lake"] else "indisponível") + "; saída de compilação: "
@@ -50,10 +57,12 @@ def _fmt_status(judged):
 
 def _fmt_route(r):
     if r["target"] == "FINAL_ROOT":
-        out = [r["rule"], "", "| Linha | Estado | Pendentes |", "|---|---|---|"]
+        fr = r["final_root"]
+        out = [f"**FINAL_ROOT: {fr['state']}** — " + (fr.get("text") or "certificado pelo juiz"), "", r["rule"], "",
+               "| Linha | Estado | Pendentes |", "|---|---|---|"]
         out += [f"| {l['problem']} | {l['state']} | {', '.join(l['pending']) or '—'} |" for l in r["lines"]]
-        out.append(f"\nPortão CLOSED_MATH (`{r['closed_math_gate']['file']}`): "
-                   + ("presente" if r["closed_math_gate"]["present"] else "ausente") + ".")
+        out.append(f"\nPortão CLOSED_MATH (`{r['closed_math_gate']['file']}`): {r['closed_math_gate']['state']} ("
+                   + ("presente" if r["closed_math_gate"]["present"] else "ausente") + ").")
         return "\n".join(out)
     if "statement" in r:
         out = [f"**{r['problem']}** — enunciado `{r['statement']}`",
@@ -61,8 +70,8 @@ def _fmt_route(r):
                f"Produtor: `{r['producer']}`"]
         if r.get("warning"):
             out.append(f"Atenção: {r['warning']} (`{r['producer_equivalence']}`)")
-        out += ["", "| Peça | Tipo | Status registrado | Leitura |", "|---|---|---|---|"]
-        out += [f"| {p['id']} | {p['kind']} | {p['registered_status']} | {p['category']} |" for p in r["pieces"]]
+        out += ["", "| Peça | Tipo | Estado | Status registrado |", "|---|---|---|---|"]
+        out += [f"| {p['id']} | {p['kind']} | {p['category']} | {p['registered_status']} |" for p in r["pieces"]]
         tpl = r["gate_template"]
         if tpl.get("path"):
             out.append(f"\nPortão terminal: `{r['gate']['file']}`, teorema `{r['gate']['theorem']}`; molde em `{tpl['path']}`.")
@@ -70,7 +79,7 @@ def _fmt_route(r):
             out.append(f"Rota de refutação: `{r['refutation']['statement']}` em `{r['refutation']['gate_file']}`.")
         return "\n".join(out)
     if "registered_status" in r:
-        out = [f"**{r['target']}** ({r['kind']}, {r.get('problem')}) — status registrado `{r['registered_status']}`: {r['category']}",
+        out = [f"**{r['target']}** ({r['kind']}, {r.get('problem')}) — {r['category']}; status registrado `{r['registered_status']}`",
                f"Lean: `{r.get('lean')}`"]
         if r.get("ref"):
             out.append(f"Referência: {r['ref']}")
@@ -121,6 +130,9 @@ class DeterministicEngine:
             if r["process"]["status"] != "ok":
                 return {"text": r["output"]["error"]}
             return {"text": _fmt_route(r["output"]), "data": r}
+        if re.search(r"\bestados\b", t):
+            return {"text": "\n".join(f"- `{k}` — {v}" for k, v in states.MEANING.items())
+                    + "\n\nToda obrigação tem um destes estados; nenhuma fica vazia. CLOSED_MATH e REFUTED só vêm do juiz do M-Core."}
         if re.search(r"\b(converg|vetor|vfcn|v/f/c/n|open_math|closed_math)", t):
             r = o.run("convergencia")
             c = r["output"]
@@ -167,6 +179,9 @@ Regras que não mudam:
 - O estado de uma linha, de UNIVERSAL_GREEN e de FINAL_ROOT é o que o programa `juiz` devolve (o portão
   universal_green.py do M-Core). Nunca diga que algo está provado, fechado ou verde se o juiz não disse isso.
 - O status de uma obrigação em obligations.json é um registro; diga "registrado como ..." e não "provado".
+- Use sempre um dos oito estados (OPEN_MATH, PARAMETER_UNRESOLVED, WITNESS_REQUIRED, PROOF_REQUIRED,
+  VERIFICATION_REQUIRED, REFUTED, VERIFIED, CLOSED_MATH). Nunca descreva uma obrigação ou o FINAL_ROOT como null:
+  o FINAL_ROOT é o tipo FINAL_ROOT S e fechar é demonstrar Nonempty (FINAL_ROOT S).
 - Separe sempre: teorema aceito pelo kernel, resultado condicional, reformulação equivalente, ideia nova.
 - Quando o produtor de uma linha é equivalente ao enunciado, diga que fechá-lo é fechar o problema.
 - Ideias do usuário ou suas viram propostas com `registrar_proposta`, no estado HIPÓTESE. Ajude a transformá-las
@@ -268,7 +283,7 @@ class Chat:
     def ask(self, text, conversation="default"):
         text = (text or "").strip()[:8000]
         # comandos diretos sempre pelo motor determinístico (exatos e sem custo)
-        direct = re.match(r"^(estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
+        direct = re.match(r"^(estados|estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
         eng = self.fallback if direct or self.engine.name == "deterministico" else self.engine
         try:
             out = eng.answer(text, conversation)

@@ -23,7 +23,7 @@ sistema (shanti_os/system.py)   programas = processos com pid, entradas, saída,
 
 ## Regras de verdade
 
-1. **Fechado** só quando `universal_green.compute` devolve `green = true` para a linha. Isso exige o portão
+1. **Fechado (`CLOSED_MATH`)** só quando `universal_green.compute` devolve `green = true` para a linha. Isso exige o portão
    compilado (`reports/file_status.txt` = OK), enunciado literal sem hipóteses, `#print axioms` só com
    `propext`, `Classical.choice`, `Quot.sound`, sem `sorry`/`admit`/`axiom` e o tipo elaborado igual ao
    enunciado oficial.
@@ -35,6 +35,28 @@ sistema (shanti_os/system.py)   programas = processos com pid, entradas, saída,
    a rota avisa que fechar o produtor é fechar o problema.
 5. Propostas entram no diário como `HIPOTESE` e não mudam nenhum status.
 6. Nada aqui emite certificado, escreve no M-Core ou dispara workflow.
+
+## Estados (sem null)
+
+Nenhuma obrigação nem o FINAL_ROOT aparecem como null. Cada uma tem um de oito estados
+(`shanti_os/states.py`):
+
+| Estado | Quando o app o usa |
+|---|---|
+| `CLOSED_MATH` | só quando o juiz aceita: linha verde, ou FINAL_ROOT calculado por `universal_green.py` |
+| `REFUTED` | só quando o portão de refutação do juiz aceita |
+| `VERIFIED` | registro diz fechada e o teorema de prova tem auditoria salva só com axiomas padrão |
+| `VERIFICATION_REQUIRED` | registro diz fechada sem auditoria salva; ou o portão da linha existe e o kernel não confirmou aqui |
+| `PROOF_REQUIRED` | ponte publicada não formalizada, resultado parcial, ou portão terminal ausente |
+| `PARAMETER_UNRESOLVED` | o objeto que a obrigação exige não existe ainda (`NAO_EXISTE_NA_MATHLIB`) ou o registro não reconhece o status |
+| `OPEN_MATH` | produtor registrado como matemática em aberto |
+| `WITNESS_REQUIRED` | FINAL_ROOT enquanto `Nonempty (FINAL_ROOT S)` não foi demonstrado |
+
+O FINAL_ROOT é o tipo `ATK.FinalRootSpec.FINAL_ROOT S = { I : UniversalIndex S // VERIFIED_INDEX I }`;
+fechar é demonstrar `Nonempty (FINAL_ROOT S)`, e `ATK.FinalRootSpec.final_root_nonempty_iff` diz que isso
+equivale aos metadados mais os oito produtores. Se o registro trouxer um estado explícito no campo `state`
+(ou `estado_final_root`), ele é usado, exceto `CLOSED_MATH` e `REFUTED`, que só o juiz confirma. Para os
+vetores V/F/C/N: `VERIFIED` e `CLOSED_MATH` contam como V, `REFUTED` como F, os demais como N.
 
 ## Grafo bidirecional
 
