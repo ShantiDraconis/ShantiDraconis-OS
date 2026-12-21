@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import re
 import tempfile
 
 from .io import load_json
@@ -23,6 +24,46 @@ def _load_module(path, name):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+# Mesma regra do M-Core (atk-kernel/mcnf/composicao.py, EXTERNO): imports de provas externas.
+EXTERNAL_FALLBACK = re.compile(r"^import\s+(?:Main|Theorems\.|FLT|GRH)\b", re.M)
+
+
+def external_rule(source):
+    path = os.path.join(source.kernel, "mcnf", "composicao.py")
+    if os.path.isfile(path):
+        try:
+            return _load_module(path, "mcore_composicao").EXTERNO, "atk-kernel/mcnf/composicao.py (EXTERNO)"
+        except Exception:
+            pass
+    return EXTERNAL_FALLBACK, "regra local igual à de atk-kernel/mcnf/composicao.py"
+
+
+def external_imports(source, gate_file):
+    path = os.path.join(source.kernel, gate_file)
+    if not os.path.isfile(path):
+        return None
+    rx, rule = external_rule(source)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        found = [m.group(0) for m in rx.finditer(f.read())]
+    return {"imports": found, "rule": rule} if found else None
+
+
+def saved_gate_certificate(source, line_id, gate_theorem):
+    """Certificado de compilação já salvo no M-Core (audits/<linha>_portao_certificado.json). Não recompila."""
+    rel = f"atk-kernel/audits/{line_id.lower()}_portao_certificado.json"
+    path = os.path.join(source.root, rel)
+    if not os.path.isfile(path):
+        return None
+    c = load_json(path)
+    comp = c.get("compilacao") or {}
+    result = ((comp.get("etapa_B") or {}).get("resultado") or (comp.get("etapa_A") or {}).get("resultado"))
+    return {"file": source.provenance(rel), "issued_at": c.get("emitido_em"), "lean": c.get("lean_toolchain"),
+            "mathlib_rev": c.get("mathlib_rev"), "base_mcore": c.get("base_mcore"),
+            "external_proof": c.get("prova_externa"), "build_result": result, "errors": comp.get("erros"),
+            "gate_theorem_axioms": (c.get("axiomas_kernel") or {}).get(gate_theorem),
+            "installer": c.get("instalador")}
 
 
 def kernel_environment(source):
@@ -66,7 +107,9 @@ def run_universal_green(source):
                       "bridges": ln["bridges"], "obligations": ln["obligations"], "linking": ln["linking"],
                       "subgates": ln["subgates"], "producer": ln["producer"]})
     for l in lines:
-        l["final_state"] = states.line_state(l)
+        l["external_proof"] = external_imports(source, l["gate"]["file"])
+        l["saved_kernel_evidence"] = saved_gate_certificate(source, l["id"], l["gate"]["theorem"])
+        l["final_state"], l["final_state_reason"] = states.line_state(l)
         l["final_state_meaning"] = states.MEANING[l["final_state"]]
     summary = dict(res["summary"])
     gate_present = bool(res["final_root_gate"].get("present"))

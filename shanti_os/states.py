@@ -66,15 +66,33 @@ def obligation_state(entry, saved_audit=None):
 
 
 def line_state(judge_line):
-    """Estado de uma linha a partir do juiz (universal_green.py)."""
-    if judge_line["estado_juiz"] == "PROVADA" and judge_line["state"] == "FECHADA":
-        return "CLOSED_MATH"
+    """Estado de uma linha a partir do juiz (universal_green.py) e da evidência salva. Devolve (estado, motivo).
+
+    Regra do usuário (21/12/2026): prova externa (grh-lean, FLT etc.) não fecha linha. Um portão que importa
+    prova externa fica PROOF_REQUIRED, mesmo que o kernel o tenha aceitado: falta a rota interna.
+    """
+    ext = judge_line.get("external_proof")
+    ev = judge_line.get("saved_kernel_evidence")
     if judge_line["estado_juiz"] == "REFUTADA":
-        return "REFUTED"
+        return "REFUTED", "refutação aceita pelo juiz"
+    if ext:
+        why = f"o portão importa prova externa ({', '.join(ext['imports'])}); pela regra de 21/12 ela não fecha a linha"
+        if ev and ev.get("gate_theorem_axioms") is not None:
+            xp = ev.get("external_proof") or {}
+            why = (f"o kernel já aceitou o portão em {ev.get('issued_at')} ({ev.get('build_result')}, axiomas "
+                   f"{ev['gate_theorem_axioms']}, base M-Core {(ev.get('base_mcore') or {}).get('commit', '?')[:10]}), "
+                   f"mas a prova vem de {xp.get('repo', 'repositório externo')}@{str(xp.get('rev', '?'))[:10]}; "
+                   "pela regra de 21/12 prova externa não fecha a linha: falta a rota interna")
+        return "PROOF_REQUIRED", why
+    if judge_line["estado_juiz"] == "PROVADA" and judge_line["state"] == "FECHADA":
+        return "CLOSED_MATH", "portão aceito pelo juiz"
     g = judge_line["gate"]
     if g.get("present"):
-        return "VERIFICATION_REQUIRED"
-    return "PROOF_REQUIRED"
+        if ev and ev.get("gate_theorem_axioms") is not None:
+            return "VERIFIED", (f"certificado salvo de {ev.get('issued_at')} com axiomas {ev['gate_theorem_axioms']}; "
+                                "o juiz só dá CLOSED_MATH com a saída de compilação presente")
+        return "VERIFICATION_REQUIRED", "portão presente; o kernel não confirmou neste ambiente"
+    return "PROOF_REQUIRED", "portão terminal ausente"
 
 
 def final_root_state(summary, lines_states, gate_present):

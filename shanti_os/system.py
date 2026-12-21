@@ -151,7 +151,9 @@ class ShantiOS:
             if tpl and os.path.isfile(os.path.join(self.src.kernel, tpl)):
                 tpl_text = read_text(os.path.join(self.src.kernel, tpl))[:6000]
             return {"target": n["line"], "problem": n["problem"], "statement": n["statement"],
-                    "judge_state": j["final_state"], "judge_label": j["judge_label"], "gate": j["gate"],
+                    "judge_state": j["final_state"], "state_reason": j["final_state_reason"],
+                    "judge_label": j["judge_label"], "gate": j["gate"],
+                    "external_proof": j["external_proof"], "saved_kernel_evidence": j["saved_kernel_evidence"],
                     "producer": n["producer"], "producer_equivalence": n["producer_equivalence"],
                     "producer_note": n.get("producer_note"),
                     "warning": ("O produtor é equivalente ao enunciado pela declaração acima: fechar o produtor é "

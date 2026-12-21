@@ -46,11 +46,15 @@ Nenhuma obrigação nem o FINAL_ROOT aparecem como null. Cada uma tem um de oito
 | `CLOSED_MATH` | só quando o juiz aceita: linha verde, ou FINAL_ROOT calculado por `universal_green.py` |
 | `REFUTED` | só quando o portão de refutação do juiz aceita |
 | `VERIFIED` | registro diz fechada e o teorema de prova tem auditoria salva só com axiomas padrão |
-| `VERIFICATION_REQUIRED` | registro diz fechada sem auditoria salva; ou o portão da linha existe e o kernel não confirmou aqui |
-| `PROOF_REQUIRED` | ponte publicada não formalizada, resultado parcial, ou portão terminal ausente |
+| `VERIFICATION_REQUIRED` | registro diz fechada sem auditoria salva; ou o portão da linha (sem prova externa) existe e não há certificado salvo nem saída de compilação |
+| `PROOF_REQUIRED` | ponte publicada não formalizada, resultado parcial, portão terminal ausente, ou portão que importa prova externa (`import Main`, `Theorems.`, `FLT`, `GRH`, pela regra `EXTERNO` de `atk-kernel/mcnf/composicao.py`), mesmo que o kernel já o tenha aceitado |
 | `PARAMETER_UNRESOLVED` | o objeto que a obrigação exige não existe ainda (`NAO_EXISTE_NA_MATHLIB`) ou o registro não reconhece o status |
 | `OPEN_MATH` | produtor registrado como matemática em aberto |
 | `WITNESS_REQUIRED` | FINAL_ROOT enquanto `Nonempty (FINAL_ROOT S)` não foi demonstrado |
+
+Evidência de kernel já existente é lida sem recompilar: `atk-kernel/audits/<linha>_portao_certificado.json`
+(data, Lean, Mathlib, commit base, axiomas do teorema do portão, prova externa usada). Prova externa não fecha
+linha (decisão do usuário de 21/12/2026); o painel mostra a aceitação do kernel e o motivo.
 
 O FINAL_ROOT é o tipo `ATK.FinalRootSpec.FINAL_ROOT S = { I : UniversalIndex S // VERIFIED_INDEX I }`;
 fechar é demonstrar `Nonempty (FINAL_ROOT S)`, e `ATK.FinalRootSpec.final_root_nonempty_iff` diz que isso

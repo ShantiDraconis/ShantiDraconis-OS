@@ -20,9 +20,9 @@ from shanti_os.system import ShantiOS  # noqa: E402
 from shanti_os.states import STATES  # noqa: E402
 
 
-def make(verdict=None):
+def make(verdict=None, external_rh=False):
     tmp = tempfile.mkdtemp()
-    root = fixture.build(os.path.join(tmp, "m-core"), verdict)
+    root = fixture.build(os.path.join(tmp, "m-core"), verdict, external_rh)
     return ShantiOS(Source(root), os.path.join(tmp, "data"))
 
 
@@ -95,6 +95,15 @@ class StatesTest(unittest.TestCase):
         self.assertEqual(fr["missing_lines"], ["BSD"])
         out = make({}).run("juiz")["output"]
         self.assertEqual({l["id"]: l["final_state"] for l in out["lines"]}, {"RH": "VERIFICATION_REQUIRED", "BSD": "PROOF_REQUIRED"})
+
+    def test_external_proof_does_not_close(self):
+        # Mesmo com o juiz aceitando e certificado salvo, prova externa não fecha (regra de 21/12).
+        for verdict in ({"RH": True}, {}):
+            out = make(verdict, external_rh=True).run("juiz")["output"]
+            rh = next(l for l in out["lines"] if l["id"] == "RH")
+            self.assertEqual(rh["final_state"], "PROOF_REQUIRED")
+            self.assertIn("lsernau/grh-lean@72fead102f", rh["final_state_reason"])
+            self.assertEqual(rh["external_proof"]["imports"], ["import Main"])
 
     def test_no_null_anywhere(self):
         s = make()

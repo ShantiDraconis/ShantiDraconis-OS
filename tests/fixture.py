@@ -59,7 +59,7 @@ end ATK.Teste
 """
 
 
-def build(root, verdict=None):
+def build(root, verdict=None, external_rh=False):
     k = os.path.join(root, "atk-kernel")
     for d in ("scripts", "ATK/Terminal", "audits", "terminal-templates"):
         os.makedirs(os.path.join(k, d), exist_ok=True)
@@ -68,7 +68,15 @@ def build(root, verdict=None):
     open(os.path.join(k, "scripts", "universal_green.py"), "w").write(JUDGE)
     json.dump(verdict or {}, open(os.path.join(k, "verdict.json"), "w"))
     open(os.path.join(k, "ATK", "Teste.lean"), "w").write(LEAN)
-    open(os.path.join(k, "ATK", "Terminal", "RH.lean"), "w").write("-- portão de teste\n")
+    open(os.path.join(k, "ATK", "Terminal", "RH.lean"), "w").write(
+        ("import Main\n" if external_rh else "") + "-- portão de teste\n")
+    if external_rh:
+        json.dump({"emitido_em": "2026-12-09T13:40:30+00:00", "lean_toolchain": "leanprover/lean4:v4.35.0",
+                   "prova_externa": {"repo": "lsernau/grh-lean", "rev": "72fead102f663d5c7a407964a13dc0cf9d977207"},
+                   "base_mcore": {"commit": "1fea7f585f27c0c7b271f8d111ac0a53cc17f398"},
+                   "compilacao": {"etapa_B": {"resultado": "Build completed successfully"}, "erros": 0},
+                   "axiomas_kernel": {"ATK.Terminal.RH.terminal": ["propext", "Classical.choice", "Quot.sound"]}},
+                  open(os.path.join(k, "audits", "rh_portao_certificado.json"), "w"))
     open(os.path.join(k, "terminal-templates", "RH.lean.tpl"), "w").write("theorem terminal : RiemannHypothesis := by\n  sorry\n")
     open(os.path.join(k, "audits", "auditoria_axiomas.tsv"), "w").write("TEOREMA\tOK\tATK.Teste.ponte_ok\t[propext]\n")
     subprocess.run(["git", "init", "-q", root], check=True)

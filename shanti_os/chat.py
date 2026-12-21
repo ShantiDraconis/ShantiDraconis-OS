@@ -45,9 +45,9 @@ def _fmt_status(judged):
            f"portão CLOSED_MATH: {judged['closed_math_gate_state']}",
            f"Pontes no kernel (registro): {s['BRIDGES_IN_KERNEL']} · produtores abertos: {s['PRODUCERS_OPEN']} · "
            f"ligações abertas: {s['LINKINGS_OPEN']}", "",
-           "| Linha | Estado | Motivo (juiz) |", "|---|---|---|"]
+           "| Linha | Estado | Motivo |", "|---|---|---|"]
     for l in judged["lines"]:
-        out.append(f"| {l['problem']} | {l['final_state']} | {l['judge_label']} |")
+        out.append(f"| {l['problem']} | {l['final_state']} | {l['final_state_reason']} |")
     src = judged["source"]
     out += ["", f"M-Core `{(src['commit'] or '?')[:12]}` ({src['branch']}). Kernel Lean aqui: "
             + ("disponível" if env["lake"] else "indisponível") + "; saída de compilação: "
@@ -66,7 +66,8 @@ def _fmt_route(r):
         return "\n".join(out)
     if "statement" in r:
         out = [f"**{r['problem']}** — enunciado `{r['statement']}`",
-               f"Juiz: {r['judge_state']} — {r['judge_label']}",
+               f"Estado: {r['judge_state']} — {r['state_reason']}",
+               f"Juiz (universal_green.py): {r['judge_label']}",
                f"Produtor: `{r['producer']}`"]
         if r.get("warning"):
             out.append(f"Atenção: {r['warning']} (`{r['producer_equivalence']}`)")

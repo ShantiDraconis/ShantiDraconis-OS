@@ -64,7 +64,7 @@ async function loadPanel() {
       return `<span class="piece ${esc(p.state)}" title="${esc(p.state)} · registro: ${esc(p.status)}">${esc(p.id)}</span>`;
     }).join("");
     return `<div class="card" data-line="${esc(l.id)}"><div><b>${esc(l.problem)}</b> <span class="state ${esc(l.final_state)}">${esc(l.final_state)}</span></div>
-      <div class="small"><code>${esc(l.statement)}</code></div><div class="muted small">${esc(l.judge_label)}</div><div class="pieces">${pcs}</div></div>`;
+      <div class="small"><code>${esc(l.statement)}</code></div><div class="muted small">${esc(l.final_state_reason)}</div><div class="pieces">${pcs}</div></div>`;
   }).join("");
   document.querySelectorAll(".card").forEach(c => c.onclick = () => { askText(`rota ${c.dataset.line}`); $('nav button[data-tab="conversa"]').click(); });
   const c = await api("/api/convergencia");
@@ -103,7 +103,7 @@ async function showNode(id) {
   const rows = Object.entries(n).filter(([k, v]) => !["depends_on", "used_by", "transitive_dependencies", "transitive_dependents", "provenance", "gate_provenance", "judge"].includes(k) && v !== null && v !== "")
     .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("");
   $("#node").innerHTML = `<h3>${esc(n.id)}</h3>` +
-    (n.judge ? `<p>Juiz: <span class="state ${esc(n.judge.final_state)}">${esc(n.judge.final_state)}</span> ${esc(n.judge.judge_label)}</p>` : "") +
+    (n.judge ? `<p>Juiz: <span class="state ${esc(n.judge.final_state)}">${esc(n.judge.final_state)}</span> ${esc(n.judge.final_state_reason)}</p><p class="small muted">Juiz: ${esc(n.judge.judge_label)}</p>` : "") +
     (n.state ? `<p>Estado: <span class="state ${esc(n.state)}">${esc(n.state)}</span> ${esc(n.state_reason)}</p>` : "") +
     (pv ? `<p class="small">Fonte: ${pv.url ? `<a class="link" href="${esc(pv.url)}" target="_blank" rel="noopener">${esc(pv.path)}${pv.line ? ":" + pv.line : ""}</a>` : esc(pv.path)} · blob <code>${esc((pv.blob || "").slice(0, 12))}</code> · commit <code>${esc((pv.commit || "").slice(0, 12))}</code></p>` : "") +
     `<table>${rows}</table><p><b>Depende de:</b> ${link(n.depends_on)}</p><p><b>Usado por:</b> ${link(n.used_by)}</p>
