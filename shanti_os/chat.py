@@ -23,6 +23,11 @@ HELP = """Posso consultar e rodar a lógica de fechamento do M-Core. Exemplos:
 - `convergência` — vetores V/F/C/N de CLOSED_MATH e OPEN_MATH
 - `censo` — arquivos Lean, declarações, sorry e axiom em atk-kernel/ATK
 - `kernel` — se o Lean e a saída de compilação estão disponíveis neste ambiente
+- `avaliar 0/0`, `avaliar 0*inf` — estado na álgebra do indeterminado (tabelas do Lean do M-Core)
+- `avaliar O1m ∧ B1`, `avaliar ¬RH`, `avaliar I` — valor (V, F, C, N) da proposição, com soma 1
+- `cota O1m 200 45` (N, dígitos) ou `cota B2 300` — cálculo numérico reproduzível; evidência, não prova
+- `validar` — confere o registro único do M-Core sem recompilar
+- `agente` — roda a composição de rotas do agente Shanti Draconis
 - `proponho: ...` — registra uma ideia como HIPÓTESE no diário, ligada às obrigações citadas
 - `diário` — verifica a cadeia de hash e mostra as últimas entradas
 
@@ -45,9 +50,11 @@ def _fmt_status(judged):
            f"portão CLOSED_MATH: {judged['closed_math_gate_state']}",
            f"Pontes no kernel (registro): {s['BRIDGES_IN_KERNEL']} · produtores abertos: {s['PRODUCERS_OPEN']} · "
            f"ligações abertas: {s['LINKINGS_OPEN']}", "",
-           "| Linha | Estado | Motivo |", "|---|---|---|"]
+           "| Linha | Estado | V/F/C/N | Motivo |", "|---|---|---|---|"]
     for l in judged["lines"]:
-        out.append(f"| {l['problem']} | {l['final_state']} | {l['final_state_reason']} |")
+        v = l.get("vetor")
+        vv = "/".join(str(v[k]) for k in ("verdadeiro", "falso", "coexistente", "nada")) if v else "—"
+        out.append(f"| {l['problem']} | {l['final_state']} | {vv} | {l['final_state_reason']} |")
     src = judged["source"]
     out += ["", f"M-Core `{(src['commit'] or '?')[:12]}` ({src['branch']}). Kernel Lean aqui: "
             + ("disponível" if env["lake"] else "indisponível") + "; saída de compilação: "
@@ -97,6 +104,59 @@ def _fmt_route(r):
     return "```json\n" + json.dumps(r, ensure_ascii=False, indent=1)[:4000] + "\n```"
 
 
+def _vfcn(v):
+    return "(" + ", ".join(f"{x:g}" for x in v["VFCN"]) + ")"
+
+
+def _fmt_logic(r):
+    if r["tipo"] == "estados de comportamento":
+        out = [f"`{r['expressao']}` → **{r['estado']}**"]
+        for p in r["passos"]:
+            ax = p.get("correcao_auditada")
+            out.append(f"- {p['passo']} — `{p['linha_lean']}` ({p['arquivo']}:{p['linha']}); correção "
+                       f"`{p['correcao']}`" + (f", auditoria salva {ax['axioms']}" if ax else ""))
+        out += [f"\n{n}" for n in r["notas"]]
+        return "\n".join(out)
+    v = r["valor"]
+    out = [f"`{r['proposicao']}` → (V, F, C, N) = **{_vfcn(v)}**"
+           + (f", booleano {str(v['booleano']).lower()}" if v["booleano"] is not None else ", sem booleano (vetor não puro)")]
+    out += [f"- {f['nome']}: {_vfcn(f)} — {f['origem']}" for f in r["folhas"]]
+    out.append("\nRegras: ∧ = (mín pró, máx contra), ¬ troca pró e contra (convergencia.py); ∨ é o dual por De Morgan.")
+    return "\n".join(out)
+
+
+def _fmt_cota(r):
+    res, err, ref = r["resultado"], r["erro"], r.get("comparacao_tabela_gravada")
+    head = f"**Cota {r['cota']}** ({r['natureza']})\n{r['objeto']}\nParâmetros: {r['parametros']}"
+    body = "\n".join(f"- {k}: {v}" for k, v in res.items())
+    tail = f"\nErro: {err['estimativa_arredondamento']} ({err['como']})."
+    if ref:
+        tail += f"\nComparação com `{ref['file']['path']}` (blob {ref['file']['blob'][:10]}): " + \
+                ", ".join(f"{k} {v}" for k, v in ref.items() if k != "file") + "."
+    tail += f"\nSHA-256 da tabela: `{r['tabela_sha256']}`. M-Core `{(r['fonte']['mcore_commit'] or '?')[:10]}`."
+    if r.get("leitura"):
+        tail += "\n" + r["leitura"]
+    return head + "\n" + body + tail
+
+
+def _fmt_validate(v):
+    if "schema" not in v:
+        return v.get("motivo", "registro indisponível")
+    out = [f"Registro único `{v['schema']}` ({v['origem']['ref']}, blob `{v['origem']['blob'][:10]}`, gerado em "
+           f"{v['gerado_em']}): **{'válido' if v['ok'] else 'com problemas'}**.",
+           f"- Valores nulos: {len(v['valores_nulos'])} · estados fora dos oito: {len(v['estados_invalidos'])}",
+           f"- Entradas com blob diferente do registrado: {', '.join(v['entradas_desatualizadas']) or 'nenhuma'}",
+           f"- Evidências de kernel conferidas: {v['evidencias_kernel']}; com fonte alterada desde a auditoria: "
+           f"{len(v['evidencias_com_fonte_alterada'])}",
+           f"- CLOSED_MATH sem aceitação do juiz: {', '.join(v['closed_math_sem_juiz']) or 'nenhum'}"]
+    if v.get("evidencias_alteradas_na_copia_em_uso") is not None:
+        out.append(f"- Contra a cópia do M-Core em uso (`{(v.get('copia_em_uso') or '?')[:10]}`), "
+                   f"evidências com fonte diferente: {len(v['evidencias_alteradas_na_copia_em_uso'])}")
+    if v.get("resumo"):
+        out.append(f"- Estados no registro: {v['resumo'].get('por_estado')}")
+    return "\n".join(out)
+
+
 class DeterministicEngine:
     name = "deterministico"
 
@@ -108,6 +168,40 @@ class DeterministicEngine:
         o = self.os
         if not t or t in ("ajuda", "help", "?") or "o que voce faz" in t:
             return {"text": HELP}
+        m = re.match(r"^(avaliar|avalie|calcule|calcular)\s+(.+)$", text.strip(), re.I)
+        if m:
+            r = o.run("logica", {"expr": m.group(2)})
+            if r["process"]["status"] != "ok":
+                return {"text": r["output"]["error"]}
+            return {"text": _fmt_logic(r["output"]), "data": r}
+        m = re.match(r"^cota\s+(\w+)\s*(\d+)?\s*(\d+)?", t)
+        if m:
+            cid = m.group(1).upper().replace("O1M", "O1m")
+            params = {}
+            if cid == "O1m":
+                params = {"nmax": int(m.group(2) or 100), "prec": int(m.group(3) or 40)}
+            elif cid == "B2":
+                params = {"pmax": int(m.group(2) or 100)}
+            r = o.run("cota", {"cota": cid, **params})
+            if r["process"]["status"] != "ok":
+                return {"text": r["output"]["error"]}
+            return {"text": _fmt_cota(r["output"]), "data": r}
+        if re.match(r"^validar\b", t):
+            r = o.run("validar")
+            return {"text": _fmt_validate(r["output"]), "data": r}
+        if re.match(r"^agente\b", t):
+            r = o.run("agente")
+            if r["process"]["status"] != "ok":
+                return {"text": r["output"]["error"]}
+            a = r["output"]
+            rows = "\n".join(f"| {k} | {'sim' if v['fecha_sem_prova_externa'] else 'não'} | "
+                             f"{'sim' if v['fecha_com_prova_externa'] else 'não'} | {v['rotas_restantes']} |"
+                             for k, v in a["linhas"].items())
+            return {"text": f"Agente (composição) sobre {len(a['repos'])} repositório(s): {a['arquivos']} arquivos, "
+                            f"{a['teoremas_sem_hipoteses']} teoremas sem hipóteses, {a['implicacoes']} implicações. "
+                            f"False estabelecido: {a['inconsistencia'].get('False_estabelecido')}.\n\n"
+                            "| Linha | Fecha sem prova externa | Fecha com prova externa | Rotas restantes |\n|---|---|---|---|\n"
+                            + rows + f"\n\nSaída `{a['saida_sha256'][:16]}`. {a['natureza']}.", "data": r}
         if re.match(r"^(proponho|proposta|hipotese|conjectura|ideia)\b", t):
             body = re.sub(r"^\s*\S+\s*:?\s*", "", text, count=1).strip() or text
             p = o.propose(body)
@@ -183,6 +277,8 @@ Regras que não mudam:
 - Use sempre um dos oito estados (OPEN_MATH, PARAMETER_UNRESOLVED, WITNESS_REQUIRED, PROOF_REQUIRED,
   VERIFICATION_REQUIRED, REFUTED, VERIFIED, CLOSED_MATH). Nunca descreva uma obrigação ou o FINAL_ROOT como null:
   o FINAL_ROOT é o tipo FINAL_ROOT S e fechar é demonstrar Nonempty (FINAL_ROOT S).
+- Valore cada afirmação como vetor (V, F, C, N) com soma 1 pelo programa `logica`, e expressões com 0, ∞ e I pelas
+  tabelas do M-Core (mesmo programa). Cálculos numéricos (`cota`) são evidência, nunca prova.
 - Separe sempre: teorema aceito pelo kernel, resultado condicional, reformulação equivalente, ideia nova.
 - Quando o produtor de uma linha é equivalente ao enunciado, diga que fechá-lo é fechar o problema.
 - Ideias do usuário ou suas viram propostas com `registrar_proposta`, no estado HIPÓTESE. Ajude a transformá-las
@@ -284,7 +380,7 @@ class Chat:
     def ask(self, text, conversation="default"):
         text = (text or "").strip()[:8000]
         # comandos diretos sempre pelo motor determinístico (exatos e sem custo)
-        direct = re.match(r"^(estados|estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
+        direct = re.match(r"^(avaliar|avalie|calcule|cota|validar|agente|estados|estado|status|rota|censo|kernel|diario|diário|grafo|ajuda|convergencia|convergência|[BOLbol]\d+m?)\b", text)
         eng = self.fallback if direct or self.engine.name == "deterministico" else self.engine
         try:
             out = eng.answer(text, conversation)

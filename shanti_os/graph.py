@@ -80,8 +80,9 @@ def load_axiom_audit(kernel):
 
 
 class Graph:
-    def __init__(self, source):
+    def __init__(self, source, registry=None):
         self.src = source
+        self.reg = registry
         k = source.kernel
         self.gates = load_json(os.path.join(k, "scripts", "terminal_gates.json"))
         self.registry = load_json(os.path.join(k, "scripts", "obligations.json"))
@@ -142,6 +143,19 @@ class Graph:
                                "provenance": self.src.provenance("atk-kernel/scripts/obligations.json")}
             st, why = states.obligation_state(o, self.audit.get(o.get("proof_theorem")))
             self.nodes[nid]["state"], self.nodes[nid]["state_reason"] = st, why
+            self.nodes[nid]["state_source"] = "derivado pelo app (obligations.json + auditoria salva)"
+            ro = ((self.reg or {}).get("data", {}).get("obrigacoes") or {}).get(nid)
+            if ro and ro.get("estado") in states.STATES:
+                est = ro["estado"]
+                if est == "CLOSED_MATH":  # só o juiz dá CLOSED_MATH
+                    est = "VERIFICATION_REQUIRED"
+                fp = ro.get("falta_parametrizada") or {}
+                self.nodes[nid].update({
+                    "state": est, "vetor": ro.get("vetor"),
+                    "state_reason": f"registro único {self.reg['data'].get('schema')} ({self.reg['origin']['ref']}, "
+                                    f"blob {self.reg['origin']['blob'][:10]})",
+                    "state_source": "registro único", "falta_parametrizada": fp,
+                    "CertValid": ro.get("CertValid"), "tentativa_refutacao": ro.get("tentativa_refutacao")})
             for name in self._idents(o.get("lean")):
                 self._edge(nid, self._decl_node(name))
             if o.get("proof_theorem"):

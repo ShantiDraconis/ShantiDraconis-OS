@@ -11,8 +11,12 @@ conversa (shanti_os/chat.py)    motor determinístico (padrão) · motor Claude 
         │
 sistema (shanti_os/system.py)   programas = processos com pid, entradas, saída, sha256 da saída
         │                       juiz · convergencia · grafo · no · rota · censo · kernel · diario
+        │                       validar · agente · cota · logica
         ├── judge.py            chama universal_green.compute e convergencia.py do próprio M-Core
         ├── graph.py            grafo bidirecional + índice de declarações Lean + auditoria salva
+        ├── registry.py         registro único do M-Core (mcore.registro.v1): leitura e validação sem recompilar
+        ├── cotas.py            cotas numéricas (O1m: D_N; B2: h⁻ e primos irregulares), saída com SHA-256
+        ├── logica.py           álgebra do indeterminado (Estado7, mulTab/divTab do Lean) e vetores V/F/C/N
         ├── journal.py          diário JSONL encadeado por SHA-256
         └── source.py           cópia do M-Core: commit, branch, blob git de cada arquivo
                 │
@@ -61,6 +65,42 @@ fechar é demonstrar `Nonempty (FINAL_ROOT S)`, e `ATK.FinalRootSpec.final_root_
 equivale aos metadados mais os oito produtores. Se o registro trouxer um estado explícito no campo `state`
 (ou `estado_final_root`), ele é usado, exceto `CLOSED_MATH` e `REFUTED`, que só o juiz confirma. Para os
 vetores V/F/C/N: `VERIFIED` e `CLOSED_MATH` contam como V, `REFUTED` como F, os demais como N.
+
+## Fonte dos estados
+
+Se o registro único do M-Core existir (`registro/GLOBAL_STATE.json` na cópia, ou na revisão
+`MCORE_REGISTRO_REF`), ele é a fonte do estado de cada obrigação, de cada linha e do FINAL_ROOT, com o vetor
+V/F/C/N, a Falta parametrizada e o `CertValid`. `CLOSED_MATH` vindo do registro só é aceito se o juiz também
+aceitar. Sem registro, o app deriva os estados como descrito acima. `validar` confere: nenhum valor nulo, só os
+oito estados, cada entrada com o blob registrado, cada evidência de kernel com o mesmo sha256 da fonte auditada
+(na revisão do registro e na cópia em uso) e nenhum CLOSED_MATH sem o juiz.
+
+## Agente
+
+`agente` roda `atk-kernel/mcnf/composicao.py` (comando `fechamento` do diretor) sobre repositórios git locais:
+por linha, se fecha com ou sem prova externa, rotas restantes e premissas abertas das melhores rotas. A saída
+completa fica em `data/agente/composicao-<sha>.json`. É leitura textual: candidatos para o kernel.
+
+## Cotas
+
+| Cota | Objeto | Script do M-Core | Conferência |
+|---|---|---|---|
+| `O1m` | `D_N` de Nyman–Beurling/Báez-Duarte (RH ⟺ D_N → 0) | `numerics/nb_gram.py` | erro = máx \|D_N(p) − D_N(p+10)\|; comparação com `dn_N1500_prec45.csv` |
+| `B2` | h⁻(ℚ(ζ_p)) e primos irregulares (Kummer) | `numerics/classes_ciclotomicas.py hmenos` | aritmética exata; comparação com `hmenos_p300.csv` |
+
+Toda cota é evidência numérica e não muda estado.
+
+## Lógica V/F/C/N
+
+| Regra | Fonte |
+|---|---|
+| valor = (V, F, C, N), soma 1: V = pró − c, F = contra − c, C = c = mín(pró, contra), N = 1 − máx | `convergencia.py`, `rel` |
+| a ∧ b = (mín pró, máx contra) | `convergencia.py`, `conj` |
+| ¬a troca pró e contra | `convergencia.py` (OPEN_MATH = ¬CLOSED_MATH) |
+| a ∨ b = ¬(¬a ∧ ¬b) | derivada das duas regras acima |
+| booleano só para vetor puro | `convergencia.py`, `final` |
+| I = (½, ½): V = F = 0, C = N = ½ | lote 003 (retorno de worker ainda não verificado no M-Core) |
+| estado → vetor | campo `vetor` do registro único |
 
 ## Grafo bidirecional
 

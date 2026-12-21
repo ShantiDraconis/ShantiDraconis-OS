@@ -14,8 +14,9 @@ import time
 from . import judge
 from .graph import Graph
 from .io import read_text
-from . import states
+from . import cotas, registry, states
 from .journal import Journal
+from .logica import Algebra
 
 
 
@@ -32,7 +33,8 @@ class ShantiOS:
         self.src = source
         self.journal = Journal(os.path.join(data_dir, "journal.jsonl"))
         self.proc, self.lock, self._pid = [], threading.Lock(), 0
-        self._graph, self._judge, self._conv = None, None, None
+        self._graph, self._judge, self._conv, self._alg = None, None, None, None
+        self.registry = registry.load(source)
         self.programs = {
             "juiz": (self.p_judge, "Roda o portão universal_green.py do M-Core (único juiz) e devolve o estado das 7 linhas."),
             "convergencia": (self.p_convergence, "Vetores V/F/C/N de CLOSED_MATH/OPEN_MATH pelo convergencia.py do M-Core."),
@@ -42,18 +44,49 @@ class ShantiOS:
             "censo": (self.p_census, "Censo sintático do Lean em atk-kernel/ATK: arquivos, declarações, sorry, axiom."),
             "kernel": (self.p_kernel, "Mostra se o kernel Lean (lake/lean) e a saída de compilação estão disponíveis aqui."),
             "diario": (self.p_journal, "Verifica a cadeia de hash do diário e lista as últimas entradas."),
+            "validar": (self.p_validate, "Valida o registro único do M-Core: sem nulos, entradas atuais, evidências de kernel ainda válidas, CLOSED_MATH só pelo juiz."),
+            "agente": (self.p_agent, "Roda o agente Shanti Draconis (composição de rotas, composicao.py) sobre repositórios git locais. Arg: repos (lista de caminhos .git)."),
+            "cota": (self.p_cota, "Cálculo numérico reproduzível de uma cota (evidência, não prova). Args: cota (O1m, B2) e parâmetros (nmax, prec | pmax)."),
+            "logica": (self.p_logic, "Avalia na álgebra do indeterminado: expressão de estados (ex.: 0/0, 0*inf) ou proposição V/F/C/N (ex.: O1m ∧ B1). Arg: expr."),
         }
 
     # ---- infraestrutura ---------------------------------------------------------------------
     @property
     def graph(self):
         if self._graph is None:
-            self._graph = Graph(self.src)
+            self._graph = Graph(self.src, self.registry)
         return self._graph
 
     def judged(self):
         if self._judge is None:
             j = judge.run_universal_green(self.src)
+            reg = (self.registry or {}).get("data") or {}
+            for l in j["lines"]:
+                rl = (reg.get("linhas") or {}).get(l["id"])
+                if rl and rl.get("estado") in states.STATES:
+                    est = rl["estado"]
+                    if est == "CLOSED_MATH" and l["estado_juiz"] != "PROVADA":
+                        est = "VERIFICATION_REQUIRED"
+                    comp = rl.get("composicao") or {}
+                    extra = []
+                    if comp.get("fecha_so_com_prova_externa"):
+                        extra.append("a composição só fecha com prova externa")
+                    if rl.get("residual"):
+                        extra.append("residual " + ", ".join(rl["residual"]))
+                    l["final_state"], l["final_state_source"] = est, "registro único"
+                    l["final_state_reason"] = "; ".join(extra + [f"leitura do app: {l['final_state_reason']}"])
+                    l["vetor"] = rl.get("vetor_logico")
+                else:
+                    l["final_state_source"] = "derivado pelo app"
+            rf = reg.get("FINAL_ROOT")
+            if rf and rf.get("estado") in states.STATES:
+                fr = j["summary"]["FINAL_ROOT"]
+                est = rf["estado"] if rf["estado"] != "CLOSED_MATH" or fr["state"] == "CLOSED_MATH" else "WITNESS_REQUIRED"
+                fr.update({"state": est, "source": "registro único", "objetivo": rf.get("objetivo"),
+                           "tipo": rf.get("tipo"), "condicoes_VERIFIED_INDEX": rf.get("condicoes_VERIFIED_INDEX"),
+                           "vetor": rf.get("vetor"),
+                           "text": (rf.get("objetivo") or "Nonempty (FINAL_ROOT S)") + "; "
+                                   + ", ".join(f"{k}: {v.get('estado')}" for k, v in (rf.get("condicoes_VERIFIED_INDEX") or {}).items())})
             for l in j["lines"]:
                 for piece in l["bridges"] + l["obligations"] + ([l["linking"]] if l["linking"] else []):
                     n = self.graph.nodes.get(piece["id"], {})
@@ -196,6 +229,88 @@ class ShantiOS:
 
     def p_journal(self, n=30):
         return {"verify": self.journal.verify(), "tail": self.journal.tail(int(n))}
+
+
+    # ---- validação, agente, cotas, lógica -------------------------------------------------
+    def p_validate(self):
+        if not self.registry:
+            return {"ok": False, "motivo": "registro único ausente (registro/GLOBAL_STATE.json na cópia ou em MCORE_REGISTRO_REF)"}
+        return registry.validate(self.src, self.registry, self.judged())
+
+    def p_agent(self, repos=None):
+        import subprocess
+        import sys
+        repos = repos or [os.path.join(self.src.root, ".git")]
+        if not isinstance(repos, list) or not all(isinstance(r, str) for r in repos):
+            raise ValueError("repos deve ser uma lista de caminhos")
+        for r in repos:
+            if not os.path.isdir(r):
+                raise FileNotFoundError(f"repositório git não encontrado: {r}")
+        script = os.path.join(self.src.kernel, "mcnf", "composicao.py")
+        p = subprocess.run([sys.executable, "-I", "-B", script, *repos], capture_output=True, text=True,
+                           timeout=1800, cwd=self.src.kernel)
+        if p.returncode != 0:
+            raise RuntimeError(p.stderr[-2000:])
+        full = json.loads(p.stdout)
+        out_dir = os.path.join(os.path.dirname(self.journal.path), "agente")
+        os.makedirs(out_dir, exist_ok=True)
+        sha = hashlib.sha256(p.stdout.encode()).hexdigest()
+        with open(os.path.join(out_dir, f"composicao-{sha[:16]}.json"), "w", encoding="utf-8") as f:
+            f.write(p.stdout)
+        lines = {}
+        for k, v in (full.get("por_linha") or {}).items():
+            lines[k] = {"fecha_sem_prova_externa": v.get("fecha_sem_prova_externa"),
+                        "fecha_com_prova_externa": v.get("fecha_com_prova_externa"),
+                        "rotas_restantes": v.get("rotas_restantes"),
+                        "melhores_rotas": [{"teorema": r.get("teorema"), "arquivo": r.get("arquivo"),
+                                            "abertas": [a.get("premissa") for a in r.get("abertas", [])]}
+                                           for r in (v.get("melhores_rotas") or [])[:3]]}
+        return {"agente": "Shanti Draconis — composição (atk-kernel/mcnf/composicao.py)",
+                "script": self.src.provenance("atk-kernel/mcnf/composicao.py"), "repos": repos,
+                "arquivos": full.get("arquivos"), "teoremas_sem_hipoteses": full.get("teoremas_sem_hipoteses"),
+                "implicacoes": full.get("implicacoes"), "inconsistencia": full.get("inconsistencia"),
+                "linhas": lines, "saida_sha256": sha, "saida_arquivo": f"agente/composicao-{sha[:16]}.json",
+                "natureza": "leitura textual das rotas; candidatos para o kernel, não certificado",
+                "certificado_emitido": full.get("certificado_emitido", False)}
+
+    def p_cota(self, cota="O1m", **params):
+        return cotas.run(self.src, cota, **params)
+
+    @property
+    def algebra(self):
+        if self._alg is None:
+            self._alg = Algebra(self.src, self.graph.audit)
+        return self._alg
+
+    def _prop_lookup(self, name):
+        a = self.algebra
+        if name.upper() in ("I", "0/0"):
+            return 50, 50, "I = (½,½) (lote 003)"
+        nid = self.graph.resolve(name)
+        if not nid:
+            raise KeyError(f"proposição desconhecida: {name}")
+        n = self.graph.nodes[nid]
+        if n["type"] == "linha":
+            l = next(x for x in self.judged()["lines"] if x["id"] == n["line"])
+            v = l.get("vetor")
+            st = l["final_state"]
+        elif n["type"] == "raiz":
+            fr = self.judged()["summary"]["FINAL_ROOT"]
+            v, st = fr.get("vetor"), fr["state"]
+        else:
+            v, st = n.get("vetor"), n.get("state")
+        if not v:
+            v = {"VERIFIED": (100, 0, 0, 0), "CLOSED_MATH": (100, 0, 0, 0), "REFUTED": (0, 100, 0, 0),
+                 "PROOF_REQUIRED": (50, 0, 0, 50), "VERIFICATION_REQUIRED": (50, 0, 0, 50)}.get(st, (0, 0, 0, 100))
+            v = dict(zip(("verdadeiro", "falso", "coexistente", "nada"), v))
+        pro, contra = a.from_vfcn(v["verdadeiro"], v["falso"], v["coexistente"], v["nada"])
+        return pro, contra, f"{nid}: {st}"
+
+    def p_logic(self, expr):
+        expr = str(expr).strip()
+        if re.search(r"[*/]", expr) and not re.search(r"[∧∨¬&|]", expr):
+            return {"tipo": "estados de comportamento", **self.algebra.evaluate(expr)}
+        return {"tipo": "proposição V/F/C/N", **self.algebra.evaluate_prop(expr, self._prop_lookup)}
 
     # ---- propostas ------------------------------------------------------------------------
     def propose(self, text, author="usuario"):

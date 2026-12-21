@@ -18,6 +18,7 @@ from shanti_os.server import make_handler  # noqa: E402
 from shanti_os.source import Source  # noqa: E402
 from shanti_os.system import ShantiOS  # noqa: E402
 from shanti_os.states import STATES  # noqa: E402
+from shanti_os import registry  # noqa: E402
 
 
 def make(verdict=None, external_rh=False):
@@ -123,6 +124,35 @@ class StatesTest(unittest.TestCase):
             self.assertNotRegex(txt, r"\bNone\b|\bnull\b")
 
 
+class RegistryTest(unittest.TestCase):
+    def _with_registry(self, data):
+        s = make()
+        os.makedirs(os.path.join(s.src.root, "registro"), exist_ok=True)
+        with open(os.path.join(s.src.root, "registro", "GLOBAL_STATE.json"), "w") as f:
+            json.dump(data, f)
+        return ShantiOS(Source(s.src.root), tempfile.mkdtemp())
+
+    def test_registry_drives_states_and_validates(self):
+        data = {"schema": "mcore.registro.v1", "gerado_em": "x", "entradas": {},
+                "FINAL_ROOT": {"estado": "OPEN_MATH", "objetivo": "Nonempty (FINAL_ROOT S)", "condicoes_VERIFIED_INDEX": {}},
+                "linhas": {"RH": {"estado": "CLOSED_MATH", "residual": ["O1m"]}},
+                "obrigacoes": {"O6": {"estado": "PROOF_REQUIRED", "vetor": {"verdadeiro": 50, "falso": 0, "coexistente": 0, "nada": 50}}}}
+        s = self._with_registry(data)
+        self.assertEqual(s.graph.nodes["O6"]["state"], "PROOF_REQUIRED")
+        out = s.run("juiz")["output"]
+        rh = next(l for l in out["lines"] if l["id"] == "RH")
+        self.assertEqual(rh["final_state"], "VERIFICATION_REQUIRED")  # CLOSED_MATH sem o juiz não passa
+        self.assertEqual(out["summary"]["FINAL_ROOT"]["state"], "OPEN_MATH")
+        v = s.run("validar")["output"]
+        self.assertFalse(v["ok"])
+        self.assertEqual(v["closed_math_sem_juiz"], ["linha:RH"])
+
+    def test_registry_rejects_null(self):
+        s = self._with_registry({"schema": "mcore.registro.v1", "obrigacoes": {"O6": {"estado": None}}})
+        v = registry.validate(s.src, s.registry)
+        self.assertEqual(v["valores_nulos"], ["$.obrigacoes.O6.estado"])
+
+
 class ChatTest(unittest.TestCase):
     def test_deterministic(self):
         s = make()
@@ -211,6 +241,26 @@ class RealMCoreTest(unittest.TestCase):
         for n in s.graph.nodes.values():
             if n["type"] == "obrigacao":
                 self.assertIn(n["state"], STATES)
+
+
+    def test_real_logic_cotas_agent(self):
+        s = ShantiOS(Source(os.environ["MCORE_PATH"]), tempfile.mkdtemp())
+        r = s.run("logica", {"expr": "0/0"})["output"]
+        self.assertEqual(r["estado"], "indeterminado")
+        self.assertEqual(s.run("logica", {"expr": "finito/inf"})["output"]["estado"], "zero")
+        self.assertEqual(s.run("logica", {"expr": "-inf*-inf"})["output"]["estado"], "maisInf")
+        v = s.run("logica", {"expr": "I"})["output"]["valor"]
+        self.assertEqual(v["VFCN"], [0, 0, 0.5, 0.5])
+        self.assertAlmostEqual(sum(v["VFCN"]), 1)
+        v = s.run("logica", {"expr": "B1 ∧ ¬B1"})["output"]["valor"]
+        self.assertAlmostEqual(sum(v["VFCN"]), 1)
+        c = s.run("cota", {"cota": "O1m", "nmax": 30, "prec": 45})["output"]
+        self.assertEqual(c["comparacao_tabela_gravada"]["max_abs_diff"], "0E-45")
+        c = s.run("cota", {"cota": "B2", "pmax": 110})["output"]
+        self.assertEqual(c["resultado"]["irregulares"], [37, 59, 67, 101, 103])
+        a = s.run("agente")["output"]
+        self.assertFalse(a["inconsistencia"]["False_estabelecido"])
+        self.assertEqual(set(a["linhas"]), {"RH", "Beal", "NS", "PNP", "Hodge", "BSD", "YM"})
 
 
 if __name__ == "__main__":

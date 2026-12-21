@@ -118,7 +118,14 @@ async function loadProcs() {
   $("#progs").innerHTML = Object.entries(p.programs).map(([k, d]) =>
     `<div class="bar"><button data-p="${esc(k)}">${esc(k)}</button><span style="width:auto" class="muted">${esc(d)}</span></div>`).join("");
   $("#progs").querySelectorAll("button").forEach(b => b.onclick = async () => {
-    const args = b.dataset.p === "rota" ? {target: prompt("alvo", "FINAL_ROOT") || "FINAL_ROOT"} : b.dataset.p === "no" ? {id: prompt("id", "O1m") || "O1m"} : {};
+    const defaults = {rota: {target: "FINAL_ROOT"}, no: {id: "O1m"}, cota: {cota: "O1m", nmax: 100, prec: 40},
+                      logica: {expr: "O1m ∧ B1"}, agente: {}};
+    let args = {};
+    if (b.dataset.p in defaults) {
+      const t = prompt("argumentos (JSON)", JSON.stringify(defaults[b.dataset.p]));
+      if (t === null) return;
+      try { args = JSON.parse(t || "{}"); } catch (e) { alert("JSON inválido"); return; }
+    }
     const r = await api("/api/programas/rodar", {program: b.dataset.p, args});
     $("#procs").innerHTML = `<pre>${esc(JSON.stringify(r, null, 1).slice(0, 20000))}</pre>`;
     loadProcsTable();
