@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shanti OS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Shanti OS <span id="commit" class="muted"></span></div>
+  <nav>
+    <button data-tab="painel" class="on">Painel</button>
+    <button data-tab="conversa">Conversa</button>
+    <button data-tab="grafo">Grafo</button>
+    <button data-tab="processos">Processos</button>
+    <button data-tab="diario">Diário</button>
+  </nav>
+</header>
+<main>
+  <section id="painel" class="tab on">
+    <div id="root" class="root"></div>
+    <div id="lines" class="grid"></div>
+    <h3>Eixos (V, F, C, N): um por problema, todos coexistem</h3>
+    <div id="eixos"></div>
+    <h3>Convergência (registro → vetores V/F/C/N)</h3>
+    <div id="conv"></div>
+    <p class="muted small">Estado das linhas: saída do portão <code>universal_green.py</code> do M-Core. Status de obrigações é o que o registro diz; só o juiz fecha uma linha.</p>
+  </section>
+  <section id="conversa" class="tab">
+    <div id="log" class="log"></div>
+    <form id="ask"><textarea id="q" rows="2" placeholder="estado · rota BSD · avaliar 0/0 · avaliar O1m ∧ B1 · cota O1m 200 45 · validar · agente · proponho: ..."></textarea><button>Enviar</button></form>
+    <p id="engine" class="muted small"></p>
+  </section>
+  <section id="grafo" class="tab">
+    <div class="split"><div id="tree" class="tree"></div><div id="node" class="node"></div></div>
+  </section>
+  <section id="processos" class="tab">
+    <div id="progs"></div>
+    <h3>Processos</h3>
+    <div id="procs"></div>
+  </section>
+  <section id="diario" class="tab">
+    <div id="journal"></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
