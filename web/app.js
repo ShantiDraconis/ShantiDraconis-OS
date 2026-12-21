@@ -1,8 +1,19 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const api = async (path, body) => {
-  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+// Conversa própria de cada aba (o motor Claude guarda histórico por conversa).
+const CONV = sessionStorage.getItem("shanti-conv") || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+sessionStorage.setItem("shanti-conv", CONV);
+// Token do servidor (SHANTI_TOKEN): pedido uma vez quando um POST volta 401 e guardado neste navegador.
+const api = async (path, body, retried) => {
+  const headers = {"Content-Type": "application/json"};
+  const tok = localStorage.getItem("shanti-token");
+  if (body && tok) headers["X-Shanti-Token"] = tok;
+  const r = await fetch(path, body ? {method: "POST", headers, body: JSON.stringify(body)} : {});
+  if (r.status === 401 && body && !retried) {
+    const t = prompt("Token do Shanti OS (SHANTI_TOKEN)");
+    if (t) { localStorage.setItem("shanti-token", t); return api(path, body, true); }
+  }
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
@@ -69,7 +80,7 @@ function addMsg(who, html) {
 }
 async function askText(text) {
   addMsg("user", esc(text));
-  try { const r = await api("/api/conversa", {text}); addMsg("bot", md(r.text) + `<div class="muted small">motor: ${esc(r.engine)}</div>`); }
+  try { const r = await api("/api/conversa", {text, conversation: CONV}); addMsg("bot", md(r.text) + `<div class="muted small">motor: ${esc(r.engine)}</div>`); }
   catch (e) { addMsg("bot", `<span class="REFUTADA">erro:</span> ${esc(e.message)}`); }
 }
 $("#ask").onsubmit = e => { e.preventDefault(); const t = $("#q").value.trim(); if (t) { $("#q").value = ""; askText(t); } };
