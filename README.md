@@ -43,6 +43,12 @@ Variáveis:
 
 Não exponha o servidor na internet sem `SHANTI_TOKEN` e HTTPS na frente.
 
+### Contêiner (Railway ou outro)
+
+O `Dockerfile` instala só `git`, copia `shanti_os/` e `web/`, e ao iniciar clona o M-Core (`MCORE_REF`, padrão
+`main`) em `/tmp/m-core`. O diário fica em `/tmp/shanti-data` e some quando o contêiner reinicia. A porta vem de
+`PORT`. Defina `SHANTI_TOKEN` antes de dar um endereço público ao serviço.
+
 ## Testes
 
 ```bash
